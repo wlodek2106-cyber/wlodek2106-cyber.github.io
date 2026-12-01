@@ -383,6 +383,34 @@ class ProgressTests(unittest.TestCase):
             with self.assertRaises(PermissionError):receipt("not-owner",sig)
             rpc.assert_not_called()
 
+    def test_owner_wallet_qr_preserves_full_request(self):
+        from sol_owner_pilot import wallet_qr,qr_matrix
+        from unittest.mock import patch
+        from urllib.parse import urlsplit,parse_qs
+        from native_sol import payment_url
+        # Generate a valid fixed-length reference without a payable invoice.
+        from checkout import reference_key
+        ref=reference_key()
+        url=payment_url(ref,1000000)
+        q=parse_qs(urlsplit(url).query)
+        self.assertEqual(q["reference"],[ref])
+        self.assertEqual(q["amount"],["0.001"])
+        self.assertNotIn("spl-token",q)
+        expiry=(datetime.now(timezone.utc)+timedelta(minutes=5)).isoformat()
+        fixture={"pilot":{"id":"fixture","status":"active","url":url,"expires_at":expiry}}
+        with patch("sol_owner_pilot.status",return_value=fixture),patch("sol_owner_pilot.qr_matrix",wraps=qr_matrix) as encode:
+            result=wallet_qr("owner","fixture")
+            encode.assert_called_once_with(url)
+            m=result["matrix"]
+            self.assertTrue(21<=len(m)<=185)
+            self.assertTrue(all(len(r)==len(m) and set(r)<={0,1} for r in m))
+            self.assertEqual(result["expires_at"],expiry)
+            with self.assertRaises(ValueError):wallet_qr("owner","other")
+        for blocked in ({"pilot":None},{**fixture,"receipt_note":{"status":"received_unmatched"}},{"pilot":{**fixture["pilot"],"status":"expired"}}):
+            with patch("sol_owner_pilot.status",return_value=blocked),patch("sol_owner_pilot.qr_matrix") as encode:
+                with self.assertRaises(ValueError):wallet_qr("owner","fixture")
+                encode.assert_not_called()
+
     def test_native_sol_mainnet_only(self):
         from native_sol import verify_sol,mainnet_ready,MAINNET_GENESIS
         from unittest.mock import patch
