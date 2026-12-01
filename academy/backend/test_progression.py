@@ -290,7 +290,7 @@ class ProgressTests(unittest.TestCase):
         with self.assertRaises(ValueError): summary(cur,365)
         cur.execute.assert_not_called()
     def test_sol_market_data_preflight(self):
-        from sol_market_data import preflight,BINANCE,KRAKEN
+        from sol_market_data import preflight,BINANCE,KRAKEN,COINBASE
         from datetime import datetime,timezone,timedelta
         from copy import deepcopy
         now=datetime(2026,12,1,tzinfo=timezone.utc)
@@ -310,7 +310,7 @@ class ProgressTests(unittest.TestCase):
             if scenario=="missing":del broken[KRAKEN]
             result=check(broken)
             self.assertFalse(result["available"],scenario)
-            if scenario=="stale":self.assertEqual(result["source_status"],{"binance":"stale","kraken":"ok"})
+            if scenario=="stale":self.assertEqual(result["source_status"],{"binance":"stale","kraken":"ok","coinbase":"invalid_response"})
             if scenario=="mismatch":self.assertEqual(result["reason"],"market_data_inconsistent")
             if scenario in ("wrong_pair","missing"):self.assertEqual(result["source_status"]["kraken"],"invalid_response")
         from urllib.error import HTTPError
@@ -318,8 +318,28 @@ class ProgressTests(unittest.TestCase):
             if url==BINANCE:raise HTTPError(url,429,"rate limit",None,None)
             return data[url]
         result=preflight(fetch_one,lambda:now)
-        self.assertEqual(result["source_status"],{"binance":"rate_limited","kraken":"ok"})
+        self.assertEqual(result["source_status"],{"binance":"rate_limited","kraken":"ok","coinbase":"invalid_response"})
         self.assertFalse(result["available"])
+        # A stale Kraken quote can be replaced only with a fresh independent market.
+        reserve=deepcopy(data)
+        reserve[KRAKEN]["result"]["trades"][0]["trade_ts"]=(now-timedelta(seconds=61)).isoformat()
+        reserve[COINBASE]={"trade_id":123,"time":now.isoformat(),"price":"100.10"}
+        result=check(reserve)
+        self.assertTrue(result["available"])
+        self.assertEqual([x["name"] for x in result["sources"]],["binance","coinbase"])
+        self.assertEqual(result["source_status"]["kraken"],"stale")
+        reserve[COINBASE]["price"]="105"
+        self.assertEqual(check(reserve)["reason"],"market_data_inconsistent")
+        reserve[COINBASE]["price"]="100.10"
+        reserve[COINBASE]["time"]=(now-timedelta(seconds=61)).isoformat()
+        self.assertFalse(check(reserve)["available"])
+        # Never use a third quote to conceal disagreement between two fresh primaries.
+        disagree=deepcopy(data)
+        disagree[BINANCE][0]["p"]="120"
+        disagree[COINBASE]={"trade_id":123,"time":now.isoformat(),"price":"100.10"}
+        result=check(disagree)
+        self.assertEqual(result["reason"],"market_data_inconsistent")
+        self.assertEqual(result["source_status"]["coinbase"],"standby")
 
     def test_sol_release_diagnostic_separates_market_and_network(self):
         from sol_market_data import release_diagnostic,log_release_diagnostic
@@ -334,7 +354,7 @@ class ProgressTests(unittest.TestCase):
             self.assertFalse(result["live_settlement_verified"])
         with patch("sol_market_data.release_diagnostic",return_value={"available":False,"mainnet_rpc_verified":True}),patch("builtins.print") as log:
             log_release_diagnostic()
-            log.assert_called_once_with("SOL preflight: market_data=unavailable mainnet_rpc=ok binance=unknown kraken=unknown owner_pilot=not_verified issuance=closed",flush=True)
+            log.assert_called_once_with("SOL preflight: market_data=unavailable mainnet_rpc=ok binance=unknown kraken=unknown coinbase=unknown owner_pilot=not_verified issuance=closed",flush=True)
 
     def test_supplied_sol_transfer_audit_read_only(self):
         from sol_owner_pilot import audit_configured_transfer
