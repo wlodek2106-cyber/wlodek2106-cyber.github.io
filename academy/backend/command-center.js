@@ -80,6 +80,9 @@ function solDiagnosticPanel(root){
  const d=await api("/admin/sol-preflight",{});if(!output.isConnected)return;output.replaceChildren();
  add(output,"p",d.available===true?l[3]:l[4]);
  if(d.available===true){add(output,"p",l[5]+": "+String(d.rate));add(output,"p",l[6]+": "+new Date(d.observed_at).toLocaleString($("lang").value));for(const q of d.sources||[])add(output,"p",q.name+" · "+q.rate+" · "+new Date(q.trade_at).toLocaleString($("lang").value))}
+ const net={en:["Mainnet RPC","Verified","Unavailable or wrong network","Wallet and real payment tests pending"],ru:["Mainnet RPC","Подтверждена","Недоступна или неверная сеть","Проверки кошелька и реальной оплаты не завершены"],uk:["Mainnet RPC","Підтверджена","Недоступна або неправильна мережа","Перевірки гаманця та реальної оплати не завершені"],pl:["Mainnet RPC","Zweryfikowana","Niedostępna lub niewłaściwa sieć","Testy portfela i rzeczywistej płatności oczekują"]}[$("lang").value];
+ add(output,"p",net[0]+": "+net[d.mainnet_rpc_verified===true?1:2]);
+ add(output,"p",net[3]);
  add(output,"p",l[7]+": "+l[d.invoice_issuance_enabled===true?9:8])
  }catch(e){if(output.isConnected){output.replaceChildren();add(output,"p",l[4])}}finally{button.disabled=false}};
 }
