@@ -65,8 +65,11 @@ def history(token,offset=0):
     with transaction() as cur:
         cur.execute("""SELECT id,plan,asset,amount_atomic,created_at,expires_at,paid_at,signature,
                        CASE WHEN paid_at IS NOT NULL THEN 'paid' WHEN expires_at<=now() THEN 'expired' ELSE 'active' END
+                       ,sol_quote_usdc_atomic,sol_quote_rate,sol_quoted_at
                        FROM payment_invoices WHERE student_id=%s ORDER BY created_at DESC,id DESC LIMIT 51 OFFSET %s""",(student,offset))
         rows=cur.fetchall()
     return {"items":[{"id":str(i),"plan":p,"asset":a,"amount_atomic":str(n),"created_at":c.isoformat(),
-            "expires_at":e.isoformat(),"paid_at":t.isoformat() if t else None,"signature":sig,"status":status}
-            for i,p,a,n,c,e,t,sig,status in rows[:50]],"next_offset":offset+50 if len(rows)>50 else None}
+            "expires_at":e.isoformat(),"paid_at":t.isoformat() if t else None,"signature":sig,"status":status,
+            "usdc_equivalent_atomic":str(n if a=="USDC" else usd) if a=="USDC" or usd is not None else None,
+            "sol_usdc_rate":str(rate) if rate is not None else None,"quoted_at":qt.isoformat() if qt else None}
+            for i,p,a,n,c,e,t,sig,status,usd,rate,qt in rows[:50]],"next_offset":offset+50 if len(rows)>50 else None}
