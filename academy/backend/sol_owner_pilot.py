@@ -182,3 +182,37 @@ def pilot_match_reason(tx,sig,ref,created,expiry):
         extended=match_reason(tx,sig,AMOUNT,ref,created,expiry+timedelta(hours=24))
         return "verified_late" if extended=="verified" else extended
     return reason
+
+def receipt(token,signature):
+    """Owner-only read-only receipt inquiry, not evidence of invoice settlement."""
+    sid=owner(token)
+    try:valid=len(decode58(signature))==64
+    except (ValueError,TypeError):valid=False
+    if not valid:raise PilotMismatch("invalid_signature")
+    with transaction() as cur:row=latest(cur,sid)
+    if not row:raise PermissionError("Pilot unavailable")
+    if row[2]!=TREASURY or not mainnet_ready():raise RuntimeError("Mainnet verification unavailable")
+    tx=rpc_call("getTransaction",[signature,{"encoding":"json","commitment":"finalized","maxSupportedTransactionVersion":0}],15)
+    result={"finalized":False,"exact_receipt":False,"reference_present":False,
+            "invoice_match":False,"recorded":row[5]==signature and row[6] is not None}
+    if not tx:return result
+    try:
+        meta=tx["meta"];message=tx["transaction"]["message"]
+        if tx["transaction"]["signatures"][0]!=signature:return result
+        result["finalized"]=True
+        if meta["err"] is not None:return result
+        loaded=meta.get("loadedAddresses") or {}
+        keys=message["accountKeys"]+loaded.get("writable",[])+loaded.get("readonly",[])
+        result["reference_present"]=row[1] in keys
+        if type(tx.get("blockTime")) is int:
+            stamp=tx["blockTime"]
+            result["timing"]="before" if stamp<int(row[3].timestamp()) else "after" if stamp>int(row[4].timestamp()) else "within"
+        if TREASURY in keys:
+            i=keys.index(TREASURY)
+            result["exact_receipt"]=meta["postBalances"][i]-meta["preBalances"][i]==AMOUNT
+        reason=pilot_match_reason(tx,signature,row[1],row[3],row[4])
+        result["invoice_match"]=reason in ("verified","verified_late")
+        result["reason"]=reason
+    except (KeyError,ValueError,TypeError,IndexError,AttributeError):
+        return {"finalized":False,"exact_receipt":False,"reference_present":False,"invoice_match":False,"recorded":False}
+    return result
