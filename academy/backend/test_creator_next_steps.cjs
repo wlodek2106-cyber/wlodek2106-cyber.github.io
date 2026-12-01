@@ -277,3 +277,21 @@ for(const lang of ["en","ru","uk","pl"])test("practice exam translations "+lang,
  assert.equal(mock.questions[lang].length,6);assert.equal(mock.words[lang].length,14);
  for(const row of mock.questions[lang]){assert.equal(row.length,5);assert.ok(row.every(x=>typeof x==="string"&&x.trim()))}
 });
+
+const importStart=source.indexOf("function parsePrivateExamBundle("),importEnd=source.indexOf("function privateExamImportDesign(",importStart);
+assert.ok(importStart>=0&&importEnd>importStart);
+const privateImport=vm.runInNewContext(source.slice(importStart,importEnd)+"\n({parse:parsePrivateExamBundle})",{TextEncoder});
+const examFixture=()=>({version:1,kind:"zer0life_private_exam_bundle",slots:[{kind:"exam",day:1,lang:"en",content:Array.from({length:10},(_,i)=>({id:String(i),question:"Synthetic fixture "+i,options:["A","B","C"],correct:"A"}))}]});
+test("private exam import is create only",()=>{
+ const slots=privateImport.parse(examFixture());assert.equal(slots.length,1);assert.equal(slots[0].create_only,true);assert.equal(slots[0].content.length,10);
+});
+test("private exam import rejects duplicate slots and invalid metadata",()=>{
+ let x=examFixture();x.slots.push(x.slots[0]);assert.throws(()=>privateImport.parse(x));
+ x=examFixture();x.slots[0].day=46;assert.throws(()=>privateImport.parse(x));
+ x=examFixture();x.slots[0].lang="de";assert.throws(()=>privateImport.parse(x));
+ x=examFixture();x.slots[0].create_only=false;assert.throws(()=>privateImport.parse(x));
+ x=examFixture();x.slots[0].content.pop();assert.throws(()=>privateImport.parse(x));
+});
+test("private exam import enforces UTF-8 request size",()=>{
+ const x=examFixture();x.slots[0].content[0].question="я".repeat(9000);assert.throws(()=>privateImport.parse(x));
+});
