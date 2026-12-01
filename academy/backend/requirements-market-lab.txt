@@ -1,0 +1,2 @@
+# Optional developer diagnostic only; not installed on free production Render.
+ccxt==4.5.95
