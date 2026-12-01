@@ -310,8 +310,11 @@ class ReleaseSmokeTests(unittest.TestCase):
                     code,_,body=self.request("/checkout/create","POST",json.dumps({"plan":plan}).encode(),headers)
                     self.assertEqual(code,201)
                     self.assertEqual(json.loads(body),{"id":"fixture"})
-                    create.assert_called_with("synthetic-session",plan)
-            self.assertEqual(create.call_count,4)
+                    create.assert_called_with("synthetic-session",plan,"USDC")
+                code,_,body=self.request("/checkout/create","POST",b'{"plan":"starter","asset":"SOL"}',headers)
+                self.assertEqual(code,201)
+                create.assert_called_with("synthetic-session","starter","SOL")
+            self.assertEqual(create.call_count,5)
 
     def test_launch_owner_permission_and_passkey_origin(self):
         import api
