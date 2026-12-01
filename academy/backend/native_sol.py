@@ -49,36 +49,44 @@ def payment_url(reference,lamports):
     return "solana:"+TREASURY+"?"+urlencode({"amount":format(Decimal(lamports)/LAMPORTS,"f"),
           "reference":reference,"label":"ZER0LIFE Academy","message":"Academy SOL payment"})
 
-def matches(tx,signature,expected,reference,created_at,expires_at):
-    """Match a finalized raw RPC transaction against an immutable SOL invoice."""
+def match_reason(tx,signature,expected,reference,created_at,expires_at):
+    """Return a safe mismatch category, never private transaction contents."""
     try:
         if type(expected) is not int or not 0<expected<2**63 or len(decode58(signature))!=64 or len(decode58(reference))!=32 or reference in (TREASURY,SYSTEM):
-            return False
-        if not tx or tx["meta"]["err"] is not None or not int(created_at.timestamp())<=tx["blockTime"]<=int(expires_at.timestamp()):
-            return False
-        if tx["transaction"]["signatures"][0]!=signature:return False
+            return "invalid_parameters"
+        if not tx:return "not_finalized_or_missing"
+        if tx["meta"]["err"] is not None:return "transaction_failed"
+        if type(tx.get("blockTime")) is not int:return "missing_block_time"
+        if not int(created_at.timestamp())<=tx["blockTime"]<=int(expires_at.timestamp()):return "outside_invoice_window"
+        if tx["transaction"]["signatures"][0]!=signature:return "signature_mismatch"
         message=tx["transaction"]["message"];meta=tx["meta"]
         static=message["accountKeys"];loaded=meta.get("loadedAddresses") or {}
         keys=static+loaded.get("writable",[])+loaded.get("readonly",[])
-        if len(set(keys))!=len(keys):return False
+        if len(set(keys))!=len(keys):return "unsupported_transaction"
+        if TREASURY not in keys:return "wrong_recipient"
+        if reference not in keys:return "missing_reference"
         h=message["header"];r=keys.index(reference);dest=keys.index(TREASURY)
-        if not (0<h["numRequiredSignatures"]<=len(static) and 0<=h["numReadonlySignedAccounts"]<h["numRequiredSignatures"] and 0<=h["numReadonlyUnsignedAccounts"]<=len(static)-h["numRequiredSignatures"]):return False
-        if len(meta["postBalances"])!=len(keys) or len(meta["preBalances"])!=len(keys):return False
+        if not (0<h["numRequiredSignatures"]<=len(static) and 0<=h["numReadonlySignedAccounts"]<h["numRequiredSignatures"] and 0<=h["numReadonlyUnsignedAccounts"]<=len(static)-h["numRequiredSignatures"]):return "unsupported_transaction"
+        if len(meta["postBalances"])!=len(keys) or len(meta["preBalances"])!=len(keys):return "unsupported_transaction"
         # Reference must be readonly and not a signer.
         if r<len(static):
-            if r<h["numRequiredSignatures"] or r<len(static)-h["numReadonlyUnsignedAccounts"]:return False
-        elif r<len(static)+len(loaded.get("writable",[])):return False
-        if dest==0:return False
+            if r<h["numRequiredSignatures"] or r<len(static)-h["numReadonlyUnsignedAccounts"]:return "unsupported_transaction"
+        elif r<len(static)+len(loaded.get("writable",[])):return "unsupported_transaction"
+        if dest==0:return "unsupported_transaction"
         ix=message["instructions"][-1]
-        if type(ix["programIdIndex"]) is not int or not 0<=ix["programIdIndex"]<len(keys) or keys[ix["programIdIndex"]]!=SYSTEM:return False
+        if type(ix["programIdIndex"]) is not int or not 0<=ix["programIdIndex"]<len(keys) or keys[ix["programIdIndex"]]!=SYSTEM:return "unsupported_transaction"
         accounts=ix["accounts"]
-        if any(type(i) is not int or not 0<=i<len(keys) for i in accounts) or len(set(accounts))!=len(accounts):return False
-        if len(accounts)<3 or accounts[1]!=dest or r not in accounts[2:] or not 0<=accounts[0]<h["numRequiredSignatures"]:return False
+        if any(type(i) is not int or not 0<=i<len(keys) for i in accounts) or len(set(accounts))!=len(accounts):return "unsupported_transaction"
+        if len(accounts)<3 or accounts[1]!=dest or r not in accounts[2:] or not 0<=accounts[0]<h["numRequiredSignatures"]:return "unsupported_transaction"
         data=decode58(ix["data"])
-        if len(data)!=12 or int.from_bytes(data[:4],"little")!=2 or int.from_bytes(data[4:],"little")!=expected:return False
-        return meta["postBalances"][dest]-meta["preBalances"][dest]==expected
+        if len(data)!=12 or int.from_bytes(data[:4],"little")!=2:return "unsupported_transfer"
+        if int.from_bytes(data[4:],"little")!=expected:return "wrong_amount"
+        return "verified" if meta["postBalances"][dest]-meta["preBalances"][dest]==expected else "wrong_net_amount"
     except (ValueError,TypeError,KeyError,IndexError,AttributeError,OverflowError):
-        return False
+        return "unsupported_transaction"
+
+def matches(tx,signature,expected,reference,created_at,expires_at):
+    return match_reason(tx,signature,expected,reference,created_at,expires_at)=="verified"
 
 def rpc_call(method,params,timeout=8):
     import json,os
@@ -101,8 +109,11 @@ def mainnet_ready():
     try:return rpc_call("getGenesisHash",[])==MAINNET_GENESIS
     except (OSError,ValueError,TypeError,RuntimeError,AttributeError):return False
 
-def verify_sol(signature,expected,reference,created_at,expires_at):
+def inspect_sol(signature,expected,reference,created_at,expires_at):
     if len(decode58(signature))!=64:raise ValueError("Invalid signature")
     if not mainnet_ready():raise RuntimeError("Solana mainnet verification unavailable")
     result=rpc_call("getTransaction",[signature,{"encoding":"json","commitment":"finalized","maxSupportedTransactionVersion":0}],15)
-    return matches(result,signature,expected,reference,created_at,expires_at)
+    return match_reason(result,signature,expected,reference,created_at,expires_at)
+
+def verify_sol(signature,expected,reference,created_at,expires_at):
+    return inspect_sol(signature,expected,reference,created_at,expires_at)=="verified"
