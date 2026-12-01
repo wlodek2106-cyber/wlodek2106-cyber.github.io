@@ -37,7 +37,8 @@ def auth_retry_after(path,email):
         while len(_limits)>10000: _limits.popitem(last=False)
     return 0
 from pathlib import Path
-from urllib.parse import urlsplit, parse_qs
+from urllib.parse import urlsplit, parse_qs, urlencode
+from html import escape
 @lru_cache(maxsize=4)
 def versioned_ui_asset(name):
     # Deployment files are immutable; content hash prevents mixed UI revisions.
@@ -174,11 +175,77 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length",str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+    def signup_page(self, params, code=None, created=False, status=200):
+        # A small native HTML form is independent of every dashboard script.
+        lang=params.get("lang","en")
+        words={
+            "en":("Create account","First name","Last name","Email","Password (12–128 characters)","Sign in","Account created. You can now sign in.","Try again; check your details.","Registration is closed.","Too many attempts. Try again later.","Service temporarily unavailable. Try again later.","Invalid invitation link."),
+            "ru":("Создать аккаунт","Имя","Фамилия","Email","Пароль (12–128 символов)","Войти","Аккаунт создан. Теперь можно войти.","Проверьте данные и повторите попытку. Если аккаунт уже создан, попробуйте войти.","Регистрация закрыта.","Слишком много попыток. Попробуйте позже.","Сервис временно недоступен. Попробуйте позже.","Некорректная ссылка приглашения."),
+            "uk":("Створити акаунт","Ім’я","Прізвище","Email","Пароль (12–128 символів)","Увійти","Акаунт створено. Тепер можна увійти.","Перевірте дані та спробуйте ще раз.","Реєстрацію закрито.","Забагато спроб. Спробуйте пізніше.","Сервіс тимчасово недоступний.","Некоректне посилання запрошення."),
+            "pl":("Utwórz konto","Imię","Nazwisko","E-mail","Hasło (12–128 znaków)","Zaloguj się","Konto utworzone. Możesz się zalogować.","Sprawdź dane i spróbuj ponownie.","Rejestracja zamknięta.","Za dużo prób. Spróbuj później.","Usługa chwilowo niedostępna.","Nieprawidłowy link zaproszenia.")
+        }
+        if lang not in words: lang="en"
+        w=words[lang]
+        message=w[6] if created else (w[{"registration_closed":8,"rate_limit":9,"service":10,"referral":11,"first_name":1,"last_name":2,"email":3,"password":4}.get(code,7)] if code else "")
+        message_html='<p role="alert">'+escape(message)+'</p>' if message else ""
+        hidden=''.join('<input type="hidden" name="'+key+'" value="'+escape(str(params.get(key,"")),quote=True)+'">' for key in ("lang","referral","campaign_source","hire_source"))
+        fields=''.join('<label>'+escape(label)+'<input name="'+key+'" type="'+kind+'" autocomplete="'+auto+'" required maxlength="'+str(limit)+'"'+extra+'></label>' for label,key,kind,auto,limit,extra in (
+            (w[1],"first_name","text","given-name",100,""),(w[2],"last_name","text","family-name",100,""),(w[3],"email","email","email",254,""),(w[4],"password","password","new-password",128,' minlength="12"')))
+        form='' if created else '<form method="post" action="/signup" accept-charset="UTF-8">'+hidden+fields+'<button type="submit">'+escape(w[0])+'</button></form>'
+        login='/dashboard?view=classic&amp;lang='+lang
+        body=('<!doctype html><html lang="'+lang+'"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Zer0Life Academy</title><style>body{margin:0;background:#10101c;color:#f5f4ff;font:16px system-ui}main{max-width:440px;margin:48px auto;padding:24px}form,label{display:grid;gap:8px}form{gap:16px}input,button{box-sizing:border-box;width:100%;padding:14px;border:1px solid #62578a;border-radius:10px;font:inherit}input{background:#202034;color:white}button{background:#b1a1ff;color:#151125;font-weight:bold}a{color:#c6baff}p[role=alert]{padding:12px;border:1px solid #62578a;border-radius:10px}</style><main><small>ZER0LIFE / AI CREATOR ACADEMY</small><h1>'+escape(w[0])+'</h1>'+message_html+form+'<p><a href="'+login+'">'+escape(w[5])+'</a></p></main></html>').encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type","text/html; charset=utf-8")
+        self.send_header("Cache-Control","no-store")
+        self.send_header("Content-Security-Policy","default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
+        self.send_header("Content-Length",str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def signup(self):
+        sources={"direct","telegram","instagram","youtube","linkedin","facebook","tiktok","x","partner","other"}
+        if self.command=="GET":
+            q=parse_qs(urlsplit(self.path).query)
+            get=lambda k:q.get(k,[""])[0]
+            ref=get("ref")
+            return self.signup_page({"lang":get("lang"),"referral":ref if re.fullmatch(r"[0-9a-f]{24}",ref) else "",
+                "campaign_source":get("campaign") if get("campaign") in sources else "",
+                "hire_source":(get("src") if get("src") in sources else "direct") if get("module")=="jobs" and get("intent")=="post" else ""})
+        # Same-origin, bounded native POST; reuse the existing validation, release gate and rate limit.
+        if self.headers.get("Origin")!="https://zer0life-academy.onrender.com" and not (not self.headers.get("Origin") and self.headers.get("Sec-Fetch-Site")=="same-origin"):
+            return self.signup_page({}, "service",status=403)
+        if self.headers.get("Transfer-Encoding") or len(self.headers.get_all("Content-Length",[]))!=1 or self.headers.get_content_type()!="application/x-www-form-urlencoded":
+            return self.signup_page({},"service",status=400)
+        try:
+            n=int(self.headers.get("Content-Length","0"))
+            if not 0<n<=16384: raise ValueError()
+            raw=self.rfile.read(n)
+            if len(raw)!=n: raise ValueError()
+            data=parse_qs(raw.decode("utf-8"),keep_blank_values=True,strict_parsing=True,max_num_fields=12,errors="strict")
+            if any(len(v)!=1 for v in data.values()): raise ValueError()
+            body={k:v[0] for k,v in data.items() if k in ("first_name","last_name","email","password","lang","referral","campaign_source","hire_source")}
+        except (ValueError,UnicodeError):
+            return self.signup_page({},"service",status=400)
+        params={k:body.get(k,"") for k in ("lang","referral","campaign_source","hire_source")}
+        for k in ("campaign_source","hire_source"):
+            body[k]=body.get(k) if body.get(k) in sources else None
+        body["referral"]=body.get("referral") or None
+        retry=auth_retry_after("/register",body.get("email","").strip().lower()[:254])
+        if retry: return self.signup_page(params,"rate_limit",status=429)
+        try:
+            from api import dispatch
+            status,data=dispatch("POST","/register",body,None)
+        except Exception:
+            return self.signup_page(params,"service",status=503)
+        if status==201 and data.get("id"):
+            return self.signup_page(params,created=True,status=201)
+        return self.signup_page(params,data.get("code") or ("service" if status>=500 else "registration_unavailable"),status=status)
     def handle_api(self):
         try: path=urlsplit(self.path).path
         except ValueError: return self.respond(400,{"error":"Invalid path"})
         if not self.server.startup_ready:
             return self.startup_response(path)
+        if path=="/signup" and self.command in ("GET","POST"):
+            return self.signup()
         assets={"/academy-aurora.css":("academy-aurora.css","text/css; charset=utf-8"),"/academy-aurora.js":("academy-aurora.js","application/javascript; charset=utf-8"),"/academy-shell.css":("academy-shell.css","text/css; charset=utf-8"),"/academy-shell.js":("academy-shell.js","application/javascript; charset=utf-8"),"/support.js":("support.js","application/javascript; charset=utf-8"),"/module-auth.js":("module-auth.js","application/javascript; charset=utf-8"),"/command-center.js":("command-center.js","application/javascript; charset=utf-8"),"/agency.js":("agency.js","application/javascript; charset=utf-8"),"/creator-analytics.js":("creator-analytics.js","application/javascript; charset=utf-8"),"/client-portal.js":("client-portal.js","application/javascript; charset=utf-8"),"/production-cost.js":("production-cost.js","application/javascript; charset=utf-8"),"/graduate-showcase.js":("graduate-showcase.js","application/javascript; charset=utf-8"),"/local-ai-engine.py":("local-ai-engine.py","application/octet-stream"),"/veyra-lab.js":("veyra-lab.js","application/javascript; charset=utf-8"),"/openmvs-lab.js":("openmvs-lab.js","application/javascript; charset=utf-8"),"/openmvs-runner.py":("openmvs-runner.py","application/octet-stream"),"/openmotion-lab.js":("openmotion-lab.js","application/javascript; charset=utf-8"),"/marketplace-preview.js":("marketplace-preview.js","application/javascript; charset=utf-8"),"/hire.js":("hire.js","application/javascript; charset=utf-8"),"/marketplace.js":("marketplace.js","application/javascript; charset=utf-8"),"/ai-workspace.js":("ai-workspace.js","application/javascript; charset=utf-8"),"/automation-studio.js":("automation-studio.js","application/javascript; charset=utf-8"),"/website-builder.js":("website-builder.js","application/javascript; charset=utf-8"),"/music-studio.js":("music-studio.js","application/javascript; charset=utf-8"),"/animation-studio.js":("animation-studio.js","application/javascript; charset=utf-8"),"/design-studio.js":("design-studio.js","application/javascript; charset=utf-8"),"/voice-studio.js":("voice-studio.js","application/javascript; charset=utf-8"),"/local-media.js":("local-media.js","application/javascript; charset=utf-8"),"/creator-suite.js":("creator-suite.js","application/javascript; charset=utf-8"),"/free-ai.js":("free-ai.js","application/javascript; charset=utf-8"),"/manifest.webmanifest":("manifest.webmanifest","application/manifest+json"),"/academy-icon.svg":("academy-icon.svg","image/svg+xml"),"/academy-sw.js":("academy-sw.js","application/javascript")}
         if self.command=="GET" and path in assets:
             name,mime=assets[path]
@@ -204,6 +271,13 @@ class Handler(BaseHTTPRequestHandler):
             body=Path(__file__).with_name("support.html" if path=="/support" else "command-center.html" if path=="/command-center" else "agency.html" if path=="/agency" else "creator-analytics.html" if path=="/creator-analytics" else "client-portal.html" if path=="/client-portal" else "production-cost.html" if path=="/production-cost" else "graduate-showcase.html" if path=="/graduate-showcase" else "veyra-lab.html" if path=="/veyra-lab" else "openmvs-lab.html" if path=="/openmvs-lab" else "openmotion-lab.html" if path=="/openmotion-lab" else "marketplace-preview.html" if path=="/marketplace-preview" else "hire.html" if path=="/hire" else "marketplace.html" if path=="/marketplace" else "ai-workspace.html" if path=="/ai-workspace" else "automation-studio.html" if path=="/automation-studio" else "website-builder.html" if path=="/website-builder" else "music-studio.html" if path=="/music-studio" else "animation-studio.html" if path=="/animation-studio" else "design-studio.html" if path=="/design-studio" else "voice-studio.html" if path=="/voice-studio" else "local-media.html" if path=="/local-media" else "creator-suite.html" if path=="/creator-suite" else "legal.html" if path=="/legal" else "free-ai.html" if path=="/free-ai" else "reviews.html" if path=="/reviews" else "downloads.html" if path=="/downloads" else "dashboard.html").read_bytes()
             classic=parse_qs(urlsplit(self.path).query).get("view")==["classic"]
             if path in ("/","/dashboard"):
+                query=parse_qs(urlsplit(self.path).query)
+                signup_query=urlencode({k:query[k][0] for k in ("lang","ref","campaign","src","module","intent") if k in query and len(query[k][0])<=254})
+                signup_url=escape("/signup"+("?" + signup_query if signup_query else ""),quote=True).encode("ascii")
+                # Native registration remains available even if the dashboard JS fails.
+                body=body.replace(b'<form id="login">',b'<form id="login" method="post" action="/login">',1)
+                body=body.replace(b'<form id="register" hidden novalidate>',b'<form id="register" hidden novalidate method="post" action="/register">',1)
+                body=body.replace(b'<section id="auth">',b'<section id="auth"><p style="text-align:center"><a href="'+signup_url+b'">Create account / Регистрация (simple form)</a></p>',1)
                 if not classic: body=dashboard_shell(body)
                 # Static recovery link stays usable even if optional UI JavaScript fails.
                 recovery=(b'<p id="zRecoveryLink" style="text-align:center;font-size:12px;opacity:.78"><a href="/dashboard">Modern interface</a></p>' if classic else
@@ -288,7 +362,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Retry-After","8")
             self.end_headers()
             return
-        self.send_response(200 if path in ("/","/health","/graduate-showcase","/veyra-lab","/openmvs-lab","/openmotion-lab","/dashboard","/downloads","/reviews","/free-ai","/legal","/creator-suite","/local-media","/voice-studio","/design-studio","/animation-studio","/music-studio","/website-builder","/automation-studio","/ai-workspace","/marketplace","/hire","/marketplace-preview","/production-cost","/client-portal","/creator-analytics","/agency","/command-center","/support") else 404)
+        self.send_response(200 if path in ("/","/signup","/health","/graduate-showcase","/veyra-lab","/openmvs-lab","/openmotion-lab","/dashboard","/downloads","/reviews","/free-ai","/legal","/creator-suite","/local-media","/voice-studio","/design-studio","/animation-studio","/music-studio","/website-builder","/automation-studio","/ai-workspace","/marketplace","/hire","/marketplace-preview","/production-cost","/client-portal","/creator-analytics","/agency","/command-center","/support") else 404)
         self.end_headers()
     do_GET=handle_api
     do_POST=handle_api
