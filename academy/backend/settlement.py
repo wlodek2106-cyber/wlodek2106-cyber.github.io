@@ -2,7 +2,8 @@ import os
 from accounts import authenticate
 from database import transaction
 from solana_verify import verify_usdc
-from payment_policy import TREASURY
+from payment_policy import TREASURY,course_amount
+from native_sol import verify_sol
 
 def settle(token,invoice,signature):
     if os.getenv("ACADEMY_CHECKOUT_READY")!="true" or os.getenv("ACADEMY_PAYMENTS_ENABLED")!="true":
@@ -11,17 +12,23 @@ def settle(token,invoice,signature):
     if student is None:
         raise PermissionError("Authentication required")
     with transaction() as cur:
-        cur.execute("SELECT plan,asset,amount_atomic,reference,recipient,created_at,expires_at,signature FROM payment_invoices WHERE id=%s AND student_id=%s",(invoice,student))
+        cur.execute("SELECT plan,asset,amount_atomic,reference,recipient,created_at,expires_at,signature,sol_quote_usdc_atomic FROM payment_invoices WHERE id=%s AND student_id=%s",(invoice,student))
         row=cur.fetchone()
     if not row:
         raise ValueError("Invoice not found")
-    plan,asset,amount,ref,recipient,created,expiry,previous=row
+    plan,asset,amount,ref,recipient,created,expiry,previous,usd=row
     if previous:
         if previous==signature:
             return {"paid":True,"plan":plan}
         raise ValueError("Invoice already paid")
-    if asset!="USDC" or recipient!=TREASURY or not verify_usdc(signature,amount,ref,created,expiry):
-        raise ValueError("Payment not verified")
+    if recipient!=TREASURY: raise ValueError("Payment not verified")
+    if asset=="USDC":
+        verified=verify_usdc(signature,amount,ref,created,expiry)
+    elif asset=="SOL" and usd in (course_amount(plan),course_amount(plan,True)):
+        verified=verify_sol(signature,amount,ref,created,expiry)
+    else:
+        verified=False
+    if not verified: raise ValueError("Payment not verified")
     with transaction() as cur:
         # Serialize this signature across course and marketplace settlement.
         cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",("academy:payment:"+signature,))
