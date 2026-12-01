@@ -342,7 +342,23 @@ class LaunchIntegration(unittest.TestCase):
                 cur.execute("SELECT id FROM enrollments WHERE student_id=%s",(buyer_id,))
                 eid=cur.fetchone()[0]
                 cur.execute("INSERT INTO lesson_progress(enrollment_id,lesson,score) SELECT %s,n,80 FROM generate_series(2,30) n",(eid,))
+                # A non-required lesson cannot substitute for a missing required lesson.
+                cur.execute("UPDATE lesson_progress SET lesson=31 WHERE enrollment_id=%s AND lesson=30",(eid,))
+                with self.assertRaises(PermissionError): certificates.issue_certificate(buyer)
+                self.assertEqual(certificates.delivery_status(buyer)["email_status"],"not_issued")
+                cur.execute("UPDATE lesson_progress SET lesson=30 WHERE enrollment_id=%s AND lesson=31",(eid,))
                 certificate=certificates.issue_certificate(buyer)
+                with patch("certificate_mail.configured",return_value=True):
+                    self.assertEqual(certificates.delivery_status(buyer)["email_status"],"pending")
+                    self.assertFalse(certificates.delivery_status(partner)["certificate_ready"])
+                    with self.assertRaises(PermissionError): certificates.delivery_status(None)
+                    cur.execute("UPDATE certificate_email_outbox SET attempts=5 WHERE enrollment_id=%s",(eid,))
+                    self.assertEqual(certificates.delivery_status(buyer)["email_status"],"support_required")
+                    cur.execute("UPDATE certificate_email_outbox SET attempts=1,sent_at=now() WHERE enrollment_id=%s",(eid,))
+                    self.assertEqual(certificates.delivery_status(buyer)["email_status"],"provider_accepted")
+                    cur.execute("UPDATE certificate_email_outbox SET attempts=0,sent_at=NULL WHERE enrollment_id=%s",(eid,))
+                with patch("certificate_mail.configured",return_value=False):
+                    self.assertEqual(certificates.delivery_status(buyer)["email_status"],"not_configured")
                 self.assertEqual(certificate["lessons"],30)
                 self.assertEqual(certificates.issue_certificate(buyer)["code"],certificate["code"])
                 self.assertTrue(certificates.verify_certificate(certificate["code"])["valid"])
