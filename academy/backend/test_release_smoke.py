@@ -101,6 +101,15 @@ class ReleaseSmokeTests(unittest.TestCase):
             self.assertIn(marker,body)
         self.assertIn("Локальная модель готова".encode(),body)
 
+    def test_owner_launch_control_panel_asset(self):
+        code,_,body=self.request("/command-center.js")
+        self.assertEqual(code,200)
+        for marker in (b'ownerLaunchControl',b'/admin/network-access',b'access.allowed===true',
+                       b'/admin/launch-control',b'ownerSnapshot=null',b'certificate_queue',
+                       b'm.registration_open',b'm.marketplace.enabled',b'q.support_required'):
+            self.assertIn(marker,body)
+        self.assertIn("Центр запуска владельца".encode(),body)
+
     def test_dashboard_shell_assets(self):
         from server import dashboard_shell,dashboard_csp
         original=b'<html><style>body{}</style><nav id="academyNav"></nav><script>let original=1;</script></html>'
