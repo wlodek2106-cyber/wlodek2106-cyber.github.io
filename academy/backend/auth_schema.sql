@@ -69,6 +69,14 @@ ALTER TABLE payment_invoices ADD CONSTRAINT payment_invoices_sol_quote_check CHE
 );
 
 
+-- Reporting and partner entitlements use USDC-equivalent amounts only.
+CREATE OR REPLACE VIEW course_payment_accounting AS
+SELECT id,student_id,plan,asset,
+       CASE WHEN asset='USDC' THEN amount_atomic ELSE sol_quote_usdc_atomic END AS amount_atomic,
+       amount_atomic AS received_atomic, reference,recipient,created_at,expires_at,signature,paid_at
+FROM payment_invoices
+WHERE asset='USDC' OR (asset='SOL' AND sol_quote_usdc_atomic IS NOT NULL);
+
 ALTER TABLE students ADD COLUMN IF NOT EXISTS first_name text;
 ALTER TABLE students ADD COLUMN IF NOT EXISTS last_name text;
 ALTER TABLE certificates ADD COLUMN IF NOT EXISTS recipient_name text;
