@@ -219,6 +219,49 @@ class ReleaseSmokeTests(unittest.TestCase):
                 self.assertEqual(post("/login",{"email":email,"password":data["password"]}),(200,{"token":"synthetic-session"}))
                 login.assert_called_once_with(email,data["password"],None)
 
+    def test_native_signup_http_contract(self):
+        import api
+        from urllib.parse import urlencode
+        from uuid import uuid4
+        email="signup-"+uuid4().hex+"@example.invalid"
+        password="synthetic-password-123"
+        referral="a"*24
+        fields={"first_name":" Test ","last_name":" Student ","email":email.upper(),"password":password,"lang":"ru","referral":referral,"campaign_source":"telegram","hire_source":""}
+        headers={"Content-Type":"application/x-www-form-urlencoded","Origin":"https://zer0life-academy.onrender.com"}
+        code,h,body=self.request("/signup?lang=ru&ref="+referral+"&campaign=telegram")
+        self.assertEqual(code,200)
+        self.assertIn(b'method="post" action="/signup"',body)
+        self.assertIn(referral.encode(),body)
+        self.assertIn(b'name="campaign_source" value="telegram"',body)
+        self.assertNotIn(b"<script",body)
+        self.assertEqual(h["cache-control"],"no-store")
+        self.assertIn("form-action 'self'",h["content-security-policy"])
+        code,_,body=self.request("/dashboard?lang=ru&ref="+referral)
+        self.assertEqual(code,200)
+        self.assertIn(b'/signup?lang=ru&amp;ref='+referral.encode(),body)
+        def post(data,custom=None):
+            return self.request("/signup","POST",urlencode(data).encode(),headers if custom is None else custom)
+        with patch.dict(os.environ,{"ACADEMY_DATABASE_URL":"mock","ACADEMY_REGISTRATION_ENABLED":"false"}),patch.object(api,"ready",return_value=True),patch.object(api,"register",return_value=7001) as register:
+            self.assertEqual(post(fields)[0],403)
+            register.assert_not_called()
+            with patch.dict(os.environ,{"ACADEMY_REGISTRATION_ENABLED":"true"}):
+                self.assertEqual(post(fields,{**headers,"Origin":"https://example.invalid"})[0],403)
+                self.assertEqual(post({**fields,"password":"short"})[0],400)
+                register.assert_not_called()
+                code,h,body=post(fields)
+                self.assertEqual(code,201)
+                self.assertIn("Аккаунт создан".encode(),body)
+                self.assertNotIn(password.encode(),body)
+                self.assertEqual(h["cache-control"],"no-store")
+                register.assert_called_once_with(email,password,"Test","Student",referral,None,"telegram")
+                register.side_effect=ValueError("private database detail")
+                code,_,body=post(fields)
+                self.assertEqual(code,400)
+                self.assertNotIn(b"private database detail",body)
+                self.assertNotIn(password.encode(),body)
+            with patch("server.auth_retry_after",return_value=20):
+                self.assertEqual(post(fields)[0],429)
+
     def test_launch_checkout_flags_http_contract(self):
         import api
         import checkout
