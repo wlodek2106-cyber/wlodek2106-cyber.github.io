@@ -426,6 +426,8 @@ if __name__=="__main__":
             initialize()
             http.startup_ready=True
             print("Academy startup checks complete; API ready",flush=True)
+            from launch_control import log_startup_summary
+            log_startup_summary()
             from sol_market_data import log_release_diagnostic
             log_release_diagnostic()
             from sol_owner_pilot import audit_configured_transfer
