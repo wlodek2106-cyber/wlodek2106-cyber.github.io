@@ -91,6 +91,16 @@ class ReleaseSmokeTests(unittest.TestCase):
         self.assertIn(b"academySidebar",body)
         self.assertIn("frame-ancestors 'none'",headers["content-security-policy"])
 
+    def test_local_teacher_device_and_privacy_controls(self):
+        code,_,body=self.request("/free-ai.js")
+        self.assertEqual(code,200)
+        for marker in (b'localTeacherClear',b'localTeacherStatus',b'loadedId!==$("model").value',
+                       b'teacherContext&&q.length>4000',b'confirm(localW()[9])',
+                       b'if(!navigator.gpu||!await navigator.gpu.requestAdapter())',
+                       b'$("answer").textContent=""',b'localClear.disabled=busy'):
+            self.assertIn(marker,body)
+        self.assertIn("Локальная модель готова".encode(),body)
+
     def test_dashboard_shell_assets(self):
         from server import dashboard_shell,dashboard_csp
         original=b'<html><style>body{}</style><nav id="academyNav"></nav><script>let original=1;</script></html>'
