@@ -86,6 +86,28 @@ function solDiagnosticPanel(root){
  add(output,"p",l[7]+": "+l[d.invoice_issuance_enabled===true?9:8])
  }catch(e){if(output.isConnected){output.replaceChildren();add(output,"p",l[4])}}finally{button.disabled=false}};
 }
+const solPilotWords={
+ en:["Owner SOL wallet test","Real transfer of 0.001 SOL plus network fee to the Academy treasury. Not a course purchase; no automatic refund. Only proceed if you control the funds and intend this test.","Create test invoice","Load existing test","Open wallet","Transaction signature","Verify transfer","Verified","Expired — do not pay; an earlier transfer may still be verified.","Active","No test invoice","Test request failed. Check your connection or existing invoice.","Create the 0.001 SOL test invoice? No funds move until you approve in your wallet."],
+ ru:["Контрольный платёж SOL","Реальный перевод 0,001 SOL плюс комиссия сети на кошелёк академии. Это не покупка курса; автоматического возврата нет. Продолжайте только если распоряжаетесь средствами и согласны на тест.","Создать тестовый счёт","Восстановить тест","Открыть кошелёк","Подпись транзакции","Проверить перевод","Подтверждён","Истёк — не оплачивайте. Ранее совершённый перевод можно проверить.","Активен","Нет тестового счёта","Ошибка запроса. Проверьте соединение или существующий счёт.","Создать тестовый счёт на 0,001 SOL? Средства не переводятся без подтверждения в кошельке."],
+ uk:["Контрольний платіж SOL","Реальний переказ 0,001 SOL плюс комісія мережі на гаманець академії. Це не купівля курсу; автоматичного повернення немає.","Створити тестовий рахунок","Відновити тест","Відкрити гаманець","Підпис транзакції","Перевірити переказ","Підтверджено","Термін минув — не сплачуйте. Попередній переказ можна перевірити.","Активний","Немає тестового рахунку","Помилка запиту. Перевірте з’єднання або наявний рахунок.","Створити тестовий рахунок на 0,001 SOL? Кошти не переказуються без підтвердження у гаманці."],
+ pl:["Test płatności SOL właściciela","Rzeczywisty przelew 0,001 SOL plus opłata sieciowa do portfela akademii. To nie zakup kursu; brak automatycznego zwrotu.","Utwórz rachunek testowy","Wczytaj test","Otwórz portfel","Podpis transakcji","Zweryfikuj przelew","Potwierdzony","Wygasł — nie płać. Wcześniejszy przelew można sprawdzić.","Aktywny","Brak rachunku testowego","Błąd żądania. Sprawdź połączenie lub istniejący rachunek.","Utworzyć rachunek testowy na 0,001 SOL? Środki nie zostaną przesłane bez potwierdzenia w portfelu."]};
+function solPilotPanel(root){
+ const l=solPilotWords[$("lang").value]||solPilotWords.en,s=add(root,"article");
+ add(s,"h3",l[0]);add(s,"p",l[1]);
+ const start=add(s,"button",l[2]),restore=add(s,"button",l[3]),out=add(s,"div");
+ out.setAttribute("role","status");
+ const show=d=>{if(!out.isConnected)return;out.replaceChildren();const p=d.pilot;if(!p){add(out,"p",l[10]);return}
+ add(out,"p","0.001 SOL · "+l[p.status==="verified"?7:p.status==="active"?9:8]);add(out,"p",p.recipient);
+ add(out,"p",new Date(p.expires_at).toLocaleString($("lang").value));
+ if(p.status==="verified"){add(out,"p",p.signature);return}
+ if(p.status==="active"&&typeof p.url==="string"&&p.url.startsWith("solana:"+p.recipient+"?")){
+ const open=add(out,"button",l[4]);open.onclick=()=>{if(Date.now()>=Date.parse(p.expires_at)){open.disabled=true;add(out,"p",l[8]);return}location.href=p.url}}
+ const input=add(out,"input");input.placeholder=l[5];input.setAttribute("aria-label",l[5]);input.maxLength=88;
+ const check=add(out,"button",l[6]);check.onclick=async()=>{check.disabled=true;try{show(await api("/admin/sol-pilot/confirm",{id:p.id,signature:input.value.trim()}))}catch(e){if(out.isConnected)add(out,"p",l[11])}finally{check.disabled=false}};
+ };
+ const run=async(create)=>{start.disabled=restore.disabled=true;try{show(create?await api("/admin/sol-pilot/create",{consent:true}):await api("/admin/sol-pilot",{},"GET"))}catch(e){if(out.isConnected){out.replaceChildren();add(out,"p",l[11])}}finally{start.disabled=restore.disabled=false}};
+ start.onclick=()=>{if(confirm(l[12]))run(true)};restore.onclick=()=>run(false);
+}
 function ownerPanel(root){
  if(!ownerStatus)return;
  const l=ownerWords[$("lang").value],s=add(root,"section");s.id="ownerLaunchControl";add(s,"h2",l[0]);add(s,"p",l[1]);
@@ -100,6 +122,7 @@ function ownerPanel(root){
  item(8,q.provider_accepted);item(9,q.pending);item(10,q.support_required);item(11,d.open_support);item(12,d.urgent_incidents);item(13,l[d.integrity_pass?18:19]);
  add(s,"h3",l[23]);for(const blocker of m.marketplace.blockers)add(s,"p",blocker.replaceAll("_"," "));
  solDiagnosticPanel(s);
+ solPilotPanel(s);
  add(s,"p",l[22]);add(s,"p",l[21]+": "+new Date(d.as_of).toLocaleString($("lang").value));
 }
 function render(){document.documentElement.lang=$("lang").value;document.querySelectorAll("[data-i]").forEach(e=>e.textContent=w()[Number(e.dataset.i)]);$("tools").replaceChildren();for(const [i,path] of tools){const a=add($("tools"),"article");link(a,w()[i],path)}
