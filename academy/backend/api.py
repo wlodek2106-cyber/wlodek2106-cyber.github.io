@@ -513,6 +513,9 @@ def dispatch(method,path,body,token):
         from certificates import issue_certificate,certificate_pdf
         import base64
         return 200,{"pdf_base64":base64.b64encode(certificate_pdf(issue_certificate(token))).decode("ascii")}
+    if path=="/certificates/delivery" and method=="GET":
+        from certificates import delivery_status
+        return 200,delivery_status(token)
     if path=="/certificates/issue" and method=="POST":
         from certificates import issue_certificate
         return 200,issue_certificate(token)
