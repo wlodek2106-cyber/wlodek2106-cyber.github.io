@@ -51,6 +51,11 @@ class LaunchIntegration(unittest.TestCase):
                         self.assertEqual(lesson["content_language"],lang)
                         self.assertTrue(lesson["title"])
                         self.assertTrue(all(set(q)=={"id","question","options"} for q in lesson["questions"]))
+                        from pathlib import Path
+                        import json
+                        localized_quiz=json.loads(Path(api.__file__).with_name("quiz01_translations.json").read_text())
+                        expected=localized_quiz[lang] if lang!="en" else [[q[0],*q[1]] for q in LESSON["questions"]]
+                        self.assertEqual(lesson["questions"],[{"id":str(i),"question":q[0],"options":q[1:]} for i,q in enumerate(expected)])
                     content.reset_mock()
                     for day in (2,30,31,45):
                         with self.assertRaises(PermissionError): api.dispatch("GET","/lessons/"+str(day)+"/ru",{},buyer)
