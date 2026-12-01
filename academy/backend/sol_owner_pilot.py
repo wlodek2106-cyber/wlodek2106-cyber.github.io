@@ -102,6 +102,8 @@ def store_verified(sid,row,signature,late):
         if current[5]:
             if current[5]!=signature:raise ValueError("Pilot already verified")
             return payload(current,datetime.now(timezone.utc))
+        cur.execute("SELECT 1 FROM sol_owner_receipt_note WHERE pilot_id=%s",(identifier,))
+        if cur.fetchone():raise ValueError("Unmatched receipt already acknowledged")
         cur.execute("""SELECT 1 FROM payment_invoices WHERE signature=%s
             UNION ALL SELECT 1 FROM academy_job_payments WHERE signature=%s
             UNION ALL SELECT 1 FROM sol_owner_pilot WHERE signature=%s
@@ -204,7 +206,7 @@ def receipt(token,signature):
     if not row:raise PermissionError("Pilot unavailable")
     if row[2]!=TREASURY or not mainnet_ready():raise RuntimeError("Mainnet verification unavailable")
     tx=rpc_call("getTransaction",[signature,{"encoding":"json","commitment":"finalized","maxSupportedTransactionVersion":0}],15)
-    result={"finalized":False,"exact_receipt":False,"reference_present":False,
+    result={"pilot_id":str(row[0]),"finalized":False,"exact_receipt":False,"reference_present":False,
             "invoice_match":False,"recorded":row[5]==signature and row[6] is not None}
     if not tx:return result
     try:
@@ -236,7 +238,7 @@ def acknowledge_receipt(token,signature,consent):
     if not row or row[5]:raise ValueError("No outstanding owner pilot")
     # Recheck on-chain; never accept client-reported success.
     result=receipt(token,signature)
-    if not (result.get("finalized") and result.get("exact_receipt")
+    if not (result.get("pilot_id")==str(row[0]) and result.get("finalized") and result.get("exact_receipt")
             and result.get("reference_present") is False
             and result.get("timing") in ("within","after")
             and result.get("reason")=="missing_reference"):
