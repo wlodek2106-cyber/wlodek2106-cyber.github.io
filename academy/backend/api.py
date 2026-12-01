@@ -608,6 +608,11 @@ def dispatch(method,path,body,token):
             lesson=public_lesson()
             localized=json.loads(Path(__file__).with_name("lesson01_translations.json").read_text())
             lesson.update(localized.get(lang,{}))
+            if lang in localized:
+                quiz=json.loads(Path(__file__).with_name("quiz01_translations.json").read_text())[lang]
+                if len(quiz)!=len(lesson["questions"]) or any(len(row)!=len(q["options"])+1 for row,q in zip(quiz,lesson["questions"])):
+                    raise RuntimeError("Localized trial questions do not match")
+                lesson["questions"]=[{"id":q["id"],"question":row[0],"options":row[1:]} for q,row in zip(lesson["questions"],quiz)]
             lesson["content_language"]=lang if lang in localized else "en"
             return 200,lesson
         if day>30:
