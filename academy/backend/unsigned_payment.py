@@ -14,10 +14,13 @@ def unsigned_sol_transfer(payer,recipient,reference,lamports,blockhash):
         raise ValueError("Invalid payment amount")
     if any(not isinstance(value,str) or len(value)>44 for value in (payer,recipient,reference,blockhash)):
         raise ValueError("Invalid payment address or blockhash")
-    payer,recipient,reference=(Pubkey.from_string(v) for v in (payer,recipient,reference))
+    try:
+        payer,recipient,reference=(Pubkey.from_string(v) for v in (payer,recipient,reference))
+        recent=Hash.from_string(blockhash)
+    except Exception as exc:
+        raise ValueError("Invalid address or blockhash") from exc
     if len({payer,recipient,reference,ID})!=4 or not payer.is_on_curve():
         raise ValueError("Conflicting payment addresses")
-    recent=Hash.from_string(blockhash)
     if recent==Hash.default():raise ValueError("Invalid recent blockhash")
     ix=transfer({"from_pubkey":payer,"to_pubkey":recipient,"lamports":lamports})
     ix=Instruction(ix.program_id,ix.data,list(ix.accounts)+[AccountMeta(reference,False,False)])
