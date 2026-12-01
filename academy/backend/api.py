@@ -435,6 +435,9 @@ def dispatch(method,path,body,token):
     if path=="/admin/sol-pilot/create" and method=="POST":
         from sol_owner_pilot import create
         return 201,create(token,body.get("consent"))
+    if path=="/admin/sol-pilot/discover" and method=="POST":
+        from sol_owner_pilot import discover
+        return 200,discover(token)
     if path=="/admin/sol-pilot/confirm" and method=="POST":
         from sol_owner_pilot import confirm
         return 200,confirm(token,body.get("id"),body.get("signature"))
