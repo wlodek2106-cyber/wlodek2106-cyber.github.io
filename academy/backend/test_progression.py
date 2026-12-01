@@ -308,7 +308,18 @@ class ProgressTests(unittest.TestCase):
             if scenario=="mismatch":broken[BINANCE][0]["p"]="120"
             if scenario=="wrong_pair":broken[KRAKEN]["result"]["trades"][0]["symbol"]="SOL/USD"
             if scenario=="missing":del broken[KRAKEN]
-            self.assertFalse(check(broken)["available"],scenario)
+            result=check(broken)
+            self.assertFalse(result["available"],scenario)
+            if scenario=="stale":self.assertEqual(result["source_status"],{"binance":"stale","kraken":"ok"})
+            if scenario=="mismatch":self.assertEqual(result["reason"],"market_data_inconsistent")
+            if scenario in ("wrong_pair","missing"):self.assertEqual(result["source_status"]["kraken"],"invalid_response")
+        from urllib.error import HTTPError
+        def fetch_one(url):
+            if url==BINANCE:raise HTTPError(url,429,"rate limit",None,None)
+            return data[url]
+        result=preflight(fetch_one,lambda:now)
+        self.assertEqual(result["source_status"],{"binance":"rate_limited","kraken":"ok"})
+        self.assertFalse(result["available"])
 
     def test_sol_release_diagnostic_separates_market_and_network(self):
         from sol_market_data import release_diagnostic,log_release_diagnostic
@@ -322,7 +333,7 @@ class ProgressTests(unittest.TestCase):
             self.assertFalse(result["live_settlement_verified"])
         with patch("sol_market_data.release_diagnostic",return_value={"available":False,"mainnet_rpc_verified":True}),patch("builtins.print") as log:
             log_release_diagnostic()
-            log.assert_called_once_with("SOL preflight: market_data=unavailable mainnet_rpc=ok issuance=closed",flush=True)
+            log.assert_called_once_with("SOL preflight: market_data=unavailable mainnet_rpc=ok binance=unknown kraken=unknown issuance=closed",flush=True)
 
     def test_native_sol_mainnet_only(self):
         from native_sol import verify_sol,mainnet_ready,MAINNET_GENESIS
