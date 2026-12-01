@@ -45,3 +45,6 @@ CREATE TABLE IF NOT EXISTS sol_owner_pilot (
     CHECK((signature IS NULL)=(verified_at IS NULL))
 );
 CREATE INDEX IF NOT EXISTS sol_owner_pilot_owner_idx ON sol_owner_pilot(owner_id,created_at DESC);
+
+-- Late confirmation is allowed exclusively for an isolated owner pilot.
+ALTER TABLE sol_owner_pilot ADD COLUMN IF NOT EXISTS verified_late boolean NOT NULL DEFAULT false;
