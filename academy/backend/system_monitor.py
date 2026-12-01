@@ -17,9 +17,9 @@ GROUPS=tuple(TABLES)+("creator","system","other")
 def group(path):
     try: p=urlsplit(path).path
     except (ValueError,TypeError): return "other"
-    if p in ("/login","/register","/logout") or p.startswith(("/account/","/passkeys/")): return "account"
+    if p in ("/login","/register","/signup","/logout") or p.startswith(("/account/","/passkeys/")): return "account"
     if p.startswith(("/checkout/","/admin/payment-support")): return "payments"
-    if p=="/progress" or p.startswith(("/elite/certificate/","/learning/","/lesson/","/lessons/","/exam/","/exams/","/quiz/","/teacher/","/practice/","/review-journal/","/certificate")): return "learning"
+    if p=="/progress" or p.startswith(("/elite/certificate/","/learning/","/lesson/","/lessons/","/exam/","/exams/","/quiz/","/teacher/","/tutor","/adaptive/","/practice/","/review-journal/","/certificate")): return "learning"
     if p.startswith(("/marketplace","/jobs/","/hire","/client-portal","/notifications/")): return "marketplace"
     if p=="/agency" or p.startswith("/agency/"): return "agency"
     if p=="/support" or p.startswith("/support/"): return "support"
