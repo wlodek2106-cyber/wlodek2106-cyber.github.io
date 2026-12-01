@@ -32,6 +32,8 @@ def report(token):
         data=agency_snapshot(cur,sid)
         from support_center import counters
         data["support_unread"]=counters(cur,sid)["unread"]
+        from notifications import count as notification_count
+        data["marketplace_unread"]=notification_count(cur,sid)["unread"]
     return {"private":True,"as_of":datetime.now(timezone.utc).isoformat(),
         "learning":{"completed":sum(x["completed"] for x in lessons),"total":len(lessons),
         "available":sum(x["unlocked"] for x in lessons),
