@@ -156,6 +156,8 @@ def settle(token,b):
         raise ValueError("Already paid; do not pay again")
     if created is None or treasury!=TREASURY or status!="delivered" or not verify_chain(sig,payer,recipient,reference,cents,created): raise ValueError("Payment not verified")
     with transaction() as cur:
+        # Same signature lock as course settlement, acquired before row locks.
+        cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",("academy:payment:"+sig,))
         client,worker,status,_,mode=job_info(cur,sid,jid,True)
         cur.execute("SELECT signature FROM academy_job_payments WHERE job_id=%s FOR UPDATE",(jid,))
         previous=cur.fetchone()[0]
@@ -163,7 +165,7 @@ def settle(token,b):
             if previous==sig:return {"paid":True}
             raise ValueError("Already paid")
         if status!="delivered": raise ValueError("Order changed; contact support")
-        cur.execute("SELECT 1 FROM payment_invoices WHERE signature=%s",(sig,))
+        cur.execute("SELECT 1 FROM payment_invoices WHERE signature=%s UNION ALL SELECT 1 FROM academy_job_payments WHERE signature=%s LIMIT 1",(sig,sig))
         if cur.fetchone(): raise ValueError("Signature already used")
         cur.execute("UPDATE academy_job_payments SET signature=%s,paid_at=now() WHERE job_id=%s",(sig,jid))
     return {"paid":True}
