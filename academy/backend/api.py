@@ -439,8 +439,9 @@ def dispatch(method,path,body,token):
         from sol_owner_pilot import discover
         return 200,discover(token)
     if path=="/admin/sol-pilot/confirm" and method=="POST":
-        from sol_owner_pilot import confirm
-        return 200,confirm(token,body.get("id"),body.get("signature"))
+        from sol_owner_pilot import confirm,PilotMismatch
+        try:return 200,confirm(token,body.get("id"),body.get("signature"))
+        except PilotMismatch as exc:return 422,{"error":"Test transfer not verified","code":exc.code}
     if path=="/admin/sol-preflight" and method=="POST":
         from sol_market_data import owner_preflight
         return 200,owner_preflight(token)
