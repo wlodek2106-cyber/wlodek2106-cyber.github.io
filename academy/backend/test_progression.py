@@ -1902,6 +1902,9 @@ def load_tests(loader, tests, pattern):
     if os.environ.get("RENDER") == "true" or os.environ.get("RENDER_SERVICE_NAME") == "zer0life-academy":
         requirements = Path(__file__).with_name("requirements.txt")
         subprocess.run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "-r", str(requirements)], check=True)
+        # Include the upstream SDK simulation suite after pip has installed Solders.
+        from test_solders_payment import SoldersPaymentTests
+        tests.addTests(loader.loadTestsFromTestCase(SoldersPaymentTests))
         # Run rollback-only integration against the provisioned Academy DB before deployment.
         # Do not run migrations here; the currently live service may still use that schema.
         proof=Path(__file__).with_name(".academy-db-release-check")
@@ -1912,4 +1915,7 @@ def load_tests(loader, tests, pattern):
                 subprocess.run([sys.executable,"-c","from server import run_release_db_checks; run_release_db_checks()"],check=True,timeout=900)
                 proof.write_text(commit,encoding="utf-8")
             return ReleaseGateSuite(tests,verify_release)
+    else:
+        from test_solders_payment import SoldersPaymentTests
+        tests.addTests(loader.loadTestsFromTestCase(SoldersPaymentTests))
     return tests
