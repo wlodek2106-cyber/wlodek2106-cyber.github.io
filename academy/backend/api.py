@@ -546,8 +546,14 @@ def dispatch(method,path,body,token):
         else:
             banks=json.loads(Path(__file__).with_name("quiz03_30.json").read_text())
             bank=next(item["questions"] for item in banks if item["day"]==day)
-        attempt=start_exam(token,day,bank)
         exam_language=body.get("lang","en") if day==1 and localized else "en"
+        if 2<=day<=30 and body.get("lang") in ("ru","uk","pl"):
+            translated=json.loads(Path(__file__).with_name("quiz02_30_translations.json").read_text())[body["lang"]][str(day)]
+            if [q["id"] for q in bank]!=[q["id"] for q in translated]:
+                raise RuntimeError("Localized exam IDs do not match")
+            bank=translated
+            exam_language=body["lang"]
+        attempt=start_exam(token,day,bank)
         return 200,{**attempt,"content_language":exam_language}
     if path=="/exams/submit" and method=="POST":
         from exams import submit_exam
