@@ -335,3 +335,11 @@ test("exam render exposes actual language and drops stale sessions",async()=>{
  ctx.api=async()=>{ctx.token="changed";return {content_language:"en",questions:[]}};
  await start(2);assert.equal(lesson.children.length,0);
 });
+
+test("every complete dashboard inline script parses, including the login handler",()=>{
+ const html=fs.readFileSync(path.join(__dirname,"dashboard.html"),"utf8");
+ const scripts=[...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)];
+ assert.ok(scripts.length>=1);
+ assert.ok(scripts.some(x=>x[1].includes('$("login").onsubmit=')));
+ for(const [,script] of scripts) assert.doesNotThrow(()=>new vm.Script(script,{filename:"dashboard-inline.js"}));
+});
