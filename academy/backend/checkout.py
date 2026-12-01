@@ -10,14 +10,9 @@ from referrals import discount_eligible
 from solana_pay import payment_url
 
 def reference_key():
-    alphabet="123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
-    raw=secrets.token_bytes(32)
-    n=int.from_bytes(raw,"big")
-    out=""
-    while n:
-        n,i=divmod(n,58)
-        out=alphabet[i]+out
-    return "1"*(len(raw)-len(raw.lstrip(b"\x00")))+out
+    # A unique public reference, not a wallet keypair or a signing secret.
+    from solders.pubkey import Pubkey
+    return str(Pubkey.from_bytes(secrets.token_bytes(32)))
 
 def sol_issuance_ready():
     # Explicit release gate: wallet, UI and live-price acceptance tests are still required.
