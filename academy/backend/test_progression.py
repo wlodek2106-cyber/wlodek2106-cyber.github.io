@@ -289,6 +289,27 @@ class ProgressTests(unittest.TestCase):
         with self.assertRaises(ValueError): assign(cur,1,"invalid","high")
         with self.assertRaises(ValueError): summary(cur,365)
         cur.execute.assert_not_called()
+    def test_sol_market_data_preflight(self):
+        from sol_market_data import preflight,BINANCE,KRAKEN
+        from datetime import datetime,timezone,timedelta
+        from copy import deepcopy
+        now=datetime(2026,12,1,tzinfo=timezone.utc)
+        data={BINANCE:[{"T":int(now.timestamp()*1000),"p":"100.00"}],
+              KRAKEN:{"result":{"trades":[{"symbol":"SOL/USDC","price":"100.20","trade_ts":now.isoformat()}]}}}
+        check=lambda d:preflight(d.__getitem__,lambda:now)
+        result=check(data)
+        self.assertTrue(result["available"])
+        self.assertFalse(result["invoice_issuance_enabled"])
+        self.assertNotIn("recipient",result)
+        self.assertNotIn("url",result)
+        for scenario in ("stale","mismatch","wrong_pair","missing"):
+            broken=deepcopy(data)
+            if scenario=="stale":broken[BINANCE][0]["T"]-=61000
+            if scenario=="mismatch":broken[BINANCE][0]["p"]="120"
+            if scenario=="wrong_pair":broken[KRAKEN]["result"]["trades"][0]["symbol"]="SOL/USD"
+            if scenario=="missing":del broken[KRAKEN]
+            self.assertFalse(check(broken)["available"],scenario)
+
     def test_native_sol_quote_and_transaction_primitives(self):
         from native_sol import quote_lamports,payment_url,matches,ALPHABET,SYSTEM
         from payment_policy import TREASURY
