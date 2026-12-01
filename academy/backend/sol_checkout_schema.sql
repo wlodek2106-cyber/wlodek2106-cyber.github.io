@@ -18,7 +18,8 @@ ALTER TABLE payment_invoices ADD CONSTRAINT payment_invoices_sol_quote_check CHE
     )
 );
 END IF;
-END $migration$;
+END;
+$migration$;
 
 
 -- Reporting and partner entitlements use USDC-equivalent amounts only.
