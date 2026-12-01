@@ -149,6 +149,10 @@ class CheckoutIntegration(unittest.TestCase):
                             self.assertFalse(pilot.release_evidence())
                         self.assertEqual(report(cur,7)["alltime"]["gross_atomic"],before)
                         self.assertEqual(pilot.create(stranger,True)["receipt_note"],result["receipt_note"])
+                        with patch.object(pilot,"rpc_call") as rpc:
+                            self.assertEqual(pilot.discover(stranger)["receipt_note"],result["receipt_note"])
+                            rpc.assert_not_called()
+
 
 
 
