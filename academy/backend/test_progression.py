@@ -1434,6 +1434,28 @@ class ProgressTests(unittest.TestCase):
         self.assertEqual(r["en"]["exam"]["count"],0)
         self.assertEqual(r["ru"]["lesson"]["count"],1)
         self.assertNotIn(2,r["ru"]["lesson"]["missing"])
+    def test_curriculum_inventory_excludes_malformed_records(self):
+        from content_vault import inventory,load
+        from unittest.mock import Mock,patch
+        cur=Mock()
+        lesson={"title":"Test","theory":"Theory","assignment":"Task","prompts":[]}
+        bank=[{"id":str(i),"question":"Synthetic fresh question "+str(i),"options":["A","B","C"],"correct":"A"} for i in range(10)]
+        cur.fetchall.return_value=[
+            ("lesson",1,"en",1,self.t,lesson),
+            ("lesson",2,"en",1,self.t,{"title":"Broken"}),
+            ("exam",1,"ru",1,self.t,bank),
+            ("exam",2,"ru",1,self.t,[{"question":"Broken"}]),
+        ]
+        result=inventory(cur)
+        self.assertEqual(result["coverage"]["en"]["lesson"]["count"],1)
+        self.assertEqual(result["coverage"]["ru"]["exam"]["count"],1)
+        self.assertIn(2,result["coverage"]["ru"]["exam"]["missing"])
+        self.assertFalse(result["items"][1]["structure_valid"])
+        self.assertNotIn("Synthetic fresh question",str(result))
+        self.assertNotIn("correct",str(result))
+        cur.fetchone.return_value=("en",{"title":"Broken"})
+        with self.assertRaises(ValueError): load(cur,"lesson",2,"en")
+
     def test_practice_catalog(self):
         from practice_lab import brief
         for day in range(1,46):
