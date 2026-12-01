@@ -1527,6 +1527,7 @@ from test_higgsfield_studio import HiggsfieldStudioTests
 
 # Verify the real HTTP adapter and page assets before every Render deployment.
 from test_release_smoke import ReleaseSmokeTests
+from test_certificate_mail import CertificateMailTests
 
 
 class ReleaseGateSuite(unittest.TestSuite):
