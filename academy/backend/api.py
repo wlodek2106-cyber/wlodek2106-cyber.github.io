@@ -427,6 +427,9 @@ def dispatch(method,path,body,token):
     if path=="/checkout/history" and method=="POST":
         from checkout import history
         return 200,history(token,body.get("offset",0))
+    if path=="/admin/sol-preflight" and method=="POST":
+        from sol_market_data import owner_preflight
+        return 200,owner_preflight(token)
     if path=="/checkout/prices" and method=="GET":
         from checkout import prices
         return 200,prices(token)
