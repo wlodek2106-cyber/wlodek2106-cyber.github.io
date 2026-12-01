@@ -428,6 +428,8 @@ if __name__=="__main__":
             print("Academy startup checks complete; API ready",flush=True)
             from sol_market_data import log_release_diagnostic
             log_release_diagnostic()
+            from sol_owner_pilot import audit_configured_transfer
+            audit_configured_transfer()
             worker.join()
         finally:
             http.shutdown()
