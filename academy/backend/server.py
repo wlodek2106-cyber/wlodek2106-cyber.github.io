@@ -426,6 +426,8 @@ if __name__=="__main__":
             initialize()
             http.startup_ready=True
             print("Academy startup checks complete; API ready",flush=True)
+            from sol_market_data import log_release_diagnostic
+            log_release_diagnostic()
             worker.join()
         finally:
             http.shutdown()
