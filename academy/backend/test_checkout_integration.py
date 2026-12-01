@@ -132,6 +132,24 @@ class CheckoutIntegration(unittest.TestCase):
                         self.assertEqual(report(cur,7)["alltime"]["gross_atomic"],before)
                         self.assertEqual(pilot.create(token,True)["pilot"]["status"],"verified")
                         self.assertEqual(len(checkout.history(token)["items"]),2)
+                    # A second fixture owner acknowledges an unmatched exact receipt.
+                    with patch.object(pilot,"owner",return_value=invited),patch.object(pilot,"transaction",shared),patch.object(pilot,"mainnet_ready",return_value=True):
+                        test2=pilot.create(stranger,True)["pilot"]
+                        receipt_sig="2"+"1"*86
+                        evidence={"pilot_id":test2["id"],"finalized":True,"exact_receipt":True,"reference_present":False,"timing":"after","reason":"missing_reference"}
+                        before=report(cur,7)["alltime"]["gross_atomic"]
+                        with patch.object(pilot,"receipt",return_value=evidence):
+                            with self.assertRaises(ValueError):pilot.acknowledge_receipt(stranger,receipt_sig,False)
+                            result=pilot.acknowledge_receipt(stranger,receipt_sig,True)
+                            self.assertEqual(result["receipt_note"]["status"],"received_unmatched")
+                            self.assertEqual(result["receipt_note"]["signature"],receipt_sig)
+                            self.assertNotEqual(result["pilot"]["status"],"verified")
+                            self.assertEqual(pilot.acknowledge_receipt(stranger,receipt_sig,True),result)
+                        with patch.dict(os.environ,{"ACADEMY_ADMIN_ENABLED":"true","ACADEMY_PARTNER_ADMIN_IDS":str(invited)}):
+                            self.assertFalse(pilot.release_evidence())
+                        self.assertEqual(report(cur,7)["alltime"]["gross_atomic"],before)
+                        self.assertEqual(pilot.create(stranger,True)["receipt_note"],result["receipt_note"])
+
 
 
                 raise Rollback()
