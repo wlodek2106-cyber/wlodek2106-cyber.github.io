@@ -353,7 +353,7 @@ class ProgressTests(unittest.TestCase):
             self.assertFalse(mainnet_ready())
 
     def test_native_sol_quote_and_transaction_primitives(self):
-        from native_sol import quote_lamports,payment_url,matches,ALPHABET,SYSTEM
+        from native_sol import quote_lamports,payment_url,matches,match_reason,ALPHABET,SYSTEM
         from payment_policy import TREASURY
         from datetime import datetime,timezone,timedelta
         from copy import deepcopy
@@ -385,6 +385,14 @@ class ProgressTests(unittest.TestCase):
             "data":enc((2).to_bytes(4,"little")+amount.to_bytes(8,"little"))}]}}}
         check=lambda t:matches(t,sig,amount,ref,now-timedelta(seconds=1),now+timedelta(minutes=5))
         self.assertTrue(check(tx))
+        reason=lambda t:match_reason(t,sig,amount,ref,now-timedelta(seconds=1),now+timedelta(minutes=5))
+        self.assertEqual(reason(tx),"verified")
+        self.assertEqual(reason(None),"not_finalized_or_missing")
+        missing=deepcopy(tx)
+        missing["transaction"]["message"]["accountKeys"][-1]=enc(bytes([11])*32)
+        self.assertEqual(reason(missing),"missing_reference")
+        late=deepcopy(tx);late["blockTime"]+=301
+        self.assertEqual(reason(late),"outside_invoice_window")
         for field in ("reference","amount","balance","expiry","error","signature"):
             bad=deepcopy(tx)
             if field=="reference":bad["transaction"]["message"]["instructions"][0]["accounts"]=[0,1,2]
