@@ -1465,7 +1465,7 @@ class ProgressTests(unittest.TestCase):
         localized=read("quiz31_45_translations.json")
         self.assertEqual(set(localized),{"ru","uk","pl"})
         for lang,days in localized.items():
-            self.assertEqual(set(map(int,days)),set(range(31,36)))
+            self.assertEqual(set(map(int,days)),set(range(31,41)))
             for d,bank in days.items():
                 day=int(d)
                 validate("exam",day,lang,bank)
