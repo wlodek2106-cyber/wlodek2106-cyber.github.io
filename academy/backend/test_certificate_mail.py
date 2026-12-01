@@ -7,10 +7,15 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
-import certificate_mail
-from certificates import core_program
-
 class CertificateMailTests(unittest.TestCase):
+    def setUp(self):
+        # Render installs dependencies in test_progression.load_tests, after
+        # test discovery imports this module. Delay database-dependent imports.
+        import certificate_mail
+        from certificates import core_program
+        self.mail = certificate_mail
+        self.core_program = core_program
+
     def test_plan_metadata(self):
         for plan, lessons, program in (
             ("starter",30,"AI Creator Professional Program"),
@@ -19,9 +24,9 @@ class CertificateMailTests(unittest.TestCase):
             ("elite",45,"AI Creator, Developer & Agent Program"),
         ):
             with self.subTest(plan=plan):
-                self.assertEqual(core_program(plan),{"program":program,"lessons":lessons})
+                self.assertEqual(self.core_program(plan),{"program":program,"lessons":lessons})
         with self.assertRaises(ValueError):
-            core_program("unknown")
+            self.core_program("unknown")
 
     def exercise_delivery(self, plan, accepted=True):
         cur=MagicMock()
@@ -31,8 +36,8 @@ class CertificateMailTests(unittest.TestCase):
             yield cur
         response=MagicMock()
         response.__enter__.return_value.read.return_value=json.dumps({"id":"mock"} if accepted else {}).encode()
-        with patch.dict(os.environ,{"ACADEMY_EMAIL_ENABLED":"true","ACADEMY_RESEND_API_KEY":"test-only","ACADEMY_EMAIL_FROM":"academy@example.invalid"}),patch.object(certificate_mail,"transaction",tx),patch.object(certificate_mail,"certificate_pdf",return_value=b"%PDF-test") as pdf,patch.object(certificate_mail,"urlopen",return_value=response) as send:
-            self.assertTrue(certificate_mail.deliver_one())
+        with patch.dict(os.environ,{"ACADEMY_EMAIL_ENABLED":"true","ACADEMY_RESEND_API_KEY":"test-only","ACADEMY_EMAIL_FROM":"academy@example.invalid"}),patch.object(self.mail,"transaction",tx),patch.object(self.mail,"certificate_pdf",return_value=b"%PDF-test") as pdf,patch.object(self.mail,"urlopen",return_value=response) as send:
+            self.assertTrue(self.mail.deliver_one())
             record=pdf.call_args.args[0]
             request=send.call_args.args[0]
             payload=json.loads(request.data)
@@ -68,7 +73,7 @@ class CertificateMailTests(unittest.TestCase):
         self.exercise_delivery("vip",accepted=False)
 
     def test_disabled_email_never_opens_connection(self):
-        with patch.dict(os.environ,{"ACADEMY_EMAIL_ENABLED":"false"}),patch.object(certificate_mail,"transaction") as tx,patch.object(certificate_mail,"urlopen") as send:
-            self.assertFalse(certificate_mail.deliver_one())
+        with patch.dict(os.environ,{"ACADEMY_EMAIL_ENABLED":"false"}),patch.object(self.mail,"transaction") as tx,patch.object(self.mail,"urlopen") as send:
+            self.assertFalse(self.mail.deliver_one())
             tx.assert_not_called()
             send.assert_not_called()
