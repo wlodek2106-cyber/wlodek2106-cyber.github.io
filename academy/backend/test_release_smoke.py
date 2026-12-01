@@ -316,6 +316,22 @@ class ReleaseSmokeTests(unittest.TestCase):
                 create.assert_called_with("synthetic-session","starter","SOL")
             self.assertEqual(create.call_count,5)
 
+    def test_owner_sol_diagnostic_contract(self):
+        import api,partners,sol_market_data
+        code,_,body=self.request("/command-center.js")
+        self.assertEqual(code,200)
+        for marker in (b'/admin/sol-preflight',b'solDiagnosticPanel',b'invoice_issuance_enabled'):
+            self.assertIn(marker,body)
+        with patch.dict(os.environ,{"ACADEMY_DATABASE_URL":"mock"}),patch.object(api,"ready",return_value=True),patch.object(partners,"owner",side_effect=PermissionError("Owner required")),patch.object(sol_market_data,"preflight") as preflight:
+            code,_,_=self.request("/admin/sol-preflight","POST",b"{}",{"Content-Type":"application/json"})
+            self.assertEqual(code,403)
+            preflight.assert_not_called()
+        fixture={"available":True,"rate":"100","invoice_issuance_enabled":False}
+        with patch.dict(os.environ,{"ACADEMY_DATABASE_URL":"mock"}),patch.object(api,"ready",return_value=True),patch.object(partners,"owner",return_value=24),patch.object(sol_market_data,"preflight",return_value=fixture):
+            code,_,body=self.request("/admin/sol-preflight","POST",b"{}",{"Content-Type":"application/json","Authorization":"Bearer synthetic-owner"})
+            self.assertEqual(code,200)
+            self.assertEqual(json.loads(body),fixture)
+
     def test_dual_asset_checkout_ui_and_readiness(self):
         import api,checkout
         code,_,body=self.request("/dashboard?view=classic")
