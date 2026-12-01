@@ -114,6 +114,8 @@ def release_diagnostic():
     from native_sol import mainnet_ready
     result=preflight()
     result["mainnet_rpc_verified"]=mainnet_ready()
+    from sdk_payment_diagnostics import usdc_account_status
+    result["usdc_token_account_status"]=usdc_account_status(result["mainnet_rpc_verified"])
     result["wallet_compatibility_verified"]=False
     result["live_settlement_verified"]=False
     try:
