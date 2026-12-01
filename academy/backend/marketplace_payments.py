@@ -165,7 +165,7 @@ def settle(token,b):
             if previous==sig:return {"paid":True}
             raise ValueError("Already paid")
         if status!="delivered": raise ValueError("Order changed; contact support")
-        cur.execute("SELECT 1 FROM payment_invoices WHERE signature=%s UNION ALL SELECT 1 FROM academy_job_payments WHERE signature=%s LIMIT 1",(sig,sig))
+        cur.execute("SELECT 1 FROM payment_invoices WHERE signature=%s UNION ALL SELECT 1 FROM academy_job_payments WHERE signature=%s UNION ALL SELECT 1 FROM sol_owner_pilot WHERE signature=%s LIMIT 1",(sig,sig,sig))
         if cur.fetchone(): raise ValueError("Signature already used")
         cur.execute("UPDATE academy_job_payments SET signature=%s,paid_at=now() WHERE job_id=%s",(sig,jid))
     return {"paid":True}
