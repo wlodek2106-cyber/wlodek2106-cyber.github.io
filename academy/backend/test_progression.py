@@ -295,7 +295,7 @@ class ProgressTests(unittest.TestCase):
         from copy import deepcopy
         now=datetime(2026,12,1,tzinfo=timezone.utc)
         data={BINANCE:[{"T":int(now.timestamp()*1000),"p":"100.00"}],
-              KRAKEN:{"error":[],"result":{"SOLUSDC":[["100.20","1",now.timestamp(),"b","m","",123]],"last":"123"}}}
+              KRAKEN:{"error":[],"result":{"trades":[{"symbol":"SOL/USDC","price":"100.20","trade_ts":now.isoformat()}]}}}
         check=lambda d:preflight(d.__getitem__,lambda:now)
         result=check(data)
         self.assertTrue(result["available"])
@@ -306,7 +306,7 @@ class ProgressTests(unittest.TestCase):
             broken=deepcopy(data)
             if scenario=="stale":broken[BINANCE][0]["T"]-=61000
             if scenario=="mismatch":broken[BINANCE][0]["p"]="120"
-            if scenario=="wrong_pair":broken[KRAKEN]["result"]["SOLUSD"]=broken[KRAKEN]["result"].pop("SOLUSDC")
+            if scenario=="wrong_pair":broken[KRAKEN]["result"]["trades"][0]["symbol"]="SOL/USD"
             if scenario=="missing":del broken[KRAKEN]
             result=check(broken)
             self.assertFalse(result["available"],scenario)
