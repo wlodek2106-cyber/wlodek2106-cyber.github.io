@@ -66,7 +66,7 @@ def coverage(items):
     for lang in LANGS:
         result[lang]={}
         for kind in KINDS:
-            valid={x["day"] for x in items if x["kind"]==kind and x["lang"]==lang and x.get("legacy_overlap",0)==0}
+            valid={x["day"] for x in items if x["kind"]==kind and x["lang"]==lang and x.get("legacy_overlap",0)==0 and x.get("structure_valid",True)}
             missing=[d for d in range(1,46) if d not in valid]
             result[lang][kind]={"count":len(valid),"missing":missing}
     return result
@@ -78,6 +78,7 @@ def load(cur,kind,day,lang):
        ORDER BY CASE WHEN language=%s THEN 0 ELSE 1 END LIMIT 1""",(kind,day,lang,lang))
     row=cur.fetchone()
     if row:
+        validate(kind,day,row[0],row[1])
         if kind=="exam" and os.getenv("ACADEMY_PRIVATE_EXAMS_REQUIRED")=="true":
             require_original_exam(row[1])
         return {"language":row[0],"content":row[1]}
@@ -104,11 +105,24 @@ def save(cur,owner,kind,day,lang,data,create_only=False):
     return {"saved":True,"revision":revision}
 
 def inventory(cur):
-    cur.execute("SELECT kind,lesson,language,revision,updated_at,CASE WHEN kind='exam' THEN content ELSE NULL END FROM private_curriculum ORDER BY kind,lesson,language")
-    items=[{"kind":k,"day":d,"lang":l,"revision":v,"updated_at":t.isoformat(),"legacy_overlap":legacy_overlap(c) if k=="exam" else 0} for k,d,l,v,t,c in cur.fetchall()]
+    cur.execute("SELECT kind,lesson,language,revision,updated_at,content FROM private_curriculum ORDER BY kind,lesson,language")
+    items=[]
+    for k,d,l,v,t,c in cur.fetchall():
+        valid=True
+        overlap=0
+        try:
+            validate(k,d,l,c)
+            if k=="exam":
+                overlap=legacy_overlap(c)
+                require_original_exam(c)
+        except (ValueError,TypeError,KeyError,AttributeError):
+            valid=False
+        # Never return the stored content or official answers in inventory.
+        items.append({"kind":k,"day":d,"lang":l,"revision":v,"updated_at":t.isoformat(),
+                      "legacy_overlap":overlap,"structure_valid":valid})
     by_language=coverage(items)
     return {"items":items,"english_coverage":{k:sum(x["kind"]==k and x["lang"]=="en" for x in items) for k in KINDS},
-            "coverage":by_language,"strict_ready":{k:by_language["en"][k]["count"]==45 and not any(x["kind"]==k and x["legacy_overlap"] for x in items) for k in KINDS},
+            "coverage":by_language,"strict_ready":{k:by_language["en"][k]["count"]==45 and not any(x["kind"]==k and (x["legacy_overlap"] or not x["structure_valid"]) for x in items) for k in KINDS},
             "strict":{"exam":os.getenv("ACADEMY_PRIVATE_EXAMS_REQUIRED")=="true","lesson":os.getenv("ACADEMY_PRIVATE_LESSONS_REQUIRED")=="true"}}
 
 def preflight(kind,day,lang,data):
