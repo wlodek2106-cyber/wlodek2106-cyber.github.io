@@ -121,6 +121,12 @@ function launchControl(){
  add(out,"p",l[28]);const exp=add(out,"button",l[27]);exp.onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(r,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="zer0life-launch-readiness.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
  }finally{b.disabled=false}});
 }
+const certificateDiagWords={
+ en:["Certificate email","Not issued","Email not configured","Pending","Accepted by email provider (delivery not confirmed)","Contact support; do not share passwords or codes","Download certificate from Academy"],
+ ru:["Email сертификата","Не выдан","Отправка не настроена","В очереди","Принято почтовым сервисом (доставка не подтверждена)","Обратитесь в поддержку; не передавайте пароли или коды","Скачать сертификат в академии"],
+ uk:["Email сертифіката","Не видано","Відправлення не налаштовано","У черзі","Прийнято поштовим сервісом (доставку не підтверджено)","Зверніться до підтримки; не передавайте паролі чи коди","Завантажити сертифікат в академії"],
+ pl:["E-mail certyfikatu","Nie wydano","Wysyłka nieskonfigurowana","W kolejce","Przyjęte przez dostawcę (dostawa niepotwierdzona)","Skontaktuj się ze wsparciem; nie podawaj haseł ani kodów","Pobierz certyfikat w akademii"]
+};
 function accountDiagnosis(){
  const host=$("accountDiagnosis");host.replaceChildren();host.hidden=!token||mode;if(host.hidden)return;
  const l=diagnosisWords[$("lang").value];add(host,"h2",l[0]);add(host,"p",l[2]);const b=add(host,"button",l[1]),out=add(host,"div");
@@ -132,6 +138,7 @@ function accountDiagnosis(){
  if(x.earliest)add(out,"p",l[18]+": "+new Date(x.earliest).toLocaleString($("lang").value));
  add(out,"p",l[19]+": "+l[{none:20,active:21,expired:22,paid:23}[r.invoice.status]]+(r.invoice.plan?" · "+r.invoice.plan.toUpperCase():""));add(out,"p",l[34]);add(out,"p",l[24]+": "+r.payment_support_open);
  add(out,"p",l[25]+": "+l[sec.mfa_enabled?28:29]);add(out,"p",l[26]+": "+sec.passkeys);if(sec.mfa_enabled)add(out,"p",l[27]+": "+sec.recovery_remaining);
+ if(r.certificate){const cw=certificateDiagWords[$("lang").value],index={not_issued:1,not_configured:2,pending:3,provider_accepted:4,support_required:5}[r.certificate.email_status];if(index)add(out,"p",cw[0]+": "+cw[index]);if(r.certificate.certificate_ready){const a=add(out,"a",cw[6]);a.href="/dashboard?lang="+$("lang").value}}
  add(out,"p",l[30]+": "+new Date(r.as_of).toLocaleString($("lang").value));const link=add(out,"a",l[31]);link.href="/dashboard?lang="+$("lang").value;
  const choose=add(out,"button",l[32]);choose.onclick=()=>{if(!token||mode||busy)return;$("category").value=x.reason==="payment_required"||r.payment_support_open?"payment":x.reason==="available"?"account":"learning";$("subject").focus();if(!out.querySelector("[data-category-notice]")){const note=add(out,"p",l[33]);note.dataset.categoryNotice="1"}};
  }finally{b.disabled=false}});
