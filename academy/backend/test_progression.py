@@ -386,6 +386,52 @@ class ProgressTests(unittest.TestCase):
         adapters["bitvavo"].market.return_value["quote"]="USDT"
         self.assertFalse(check()["available"])
 
+    def test_usdc_verifier_finalized_mainnet_and_exact_reference(self):
+        from solana_verify import matches_usdc,verify_usdc,TOKEN_PROGRAM
+        from payment_policy import TREASURY,USDC_MINT
+        from test_solders_payment import base58
+        from solders.pubkey import Pubkey
+        from unittest.mock import patch
+        from copy import deepcopy
+        from datetime import datetime,timezone,timedelta
+        now=datetime.now(timezone.utc)
+        payer,source,dest,ref=(str(Pubkey.new_unique()) for _ in range(4))
+        sig="1"*64
+        amount=199_000_000
+        keys=[payer,source,dest,TOKEN_PROGRAM,USDC_MINT,ref]
+        def balance(n):
+            return {"accountIndex":2,"owner":TREASURY,"mint":USDC_MINT,"uiTokenAmount":{"amount":str(n),"decimals":6}}
+        tx={"blockTime":int(now.timestamp()),"meta":{"err":None,"preTokenBalances":[balance(100)],"postTokenBalances":[balance(100+amount)]},
+            "transaction":{"signatures":[sig],"message":{"accountKeys":keys,
+            "header":{"numRequiredSignatures":1,"numReadonlySignedAccounts":0,"numReadonlyUnsignedAccounts":3},
+            "instructions":[{"programIdIndex":3,"accounts":[1,4,2,0,5],"data":base58(bytes([12])+amount.to_bytes(8,"little")+bytes([6]))}]}}}
+        args=(sig,amount,ref,now-timedelta(seconds=1),now+timedelta(minutes=5))
+        self.assertTrue(matches_usdc(tx,*args))
+        for scenario in ("missing_ref","writable_ref","wrong_amount","wrong_owner","wrong_mint","expired","failed","duplicate"):
+            bad=deepcopy(tx);m=bad["transaction"]["message"]
+            if scenario=="missing_ref":m["instructions"][0]["accounts"].pop()
+            if scenario=="writable_ref":m["header"]["numReadonlyUnsignedAccounts"]=0
+            if scenario=="wrong_amount":bad["meta"]["postTokenBalances"][0]["uiTokenAmount"]["amount"]="1"
+            if scenario=="wrong_owner":bad["meta"]["postTokenBalances"][0]["owner"]=payer
+            if scenario=="wrong_mint":bad["meta"]["postTokenBalances"][0]["mint"]=payer
+            if scenario=="expired":bad["blockTime"]+=400
+            if scenario=="failed":bad["meta"]["err"]={"failed":True}
+            if scenario=="duplicate":m["instructions"].append(deepcopy(m["instructions"][0]))
+            self.assertFalse(matches_usdc(bad,*args),scenario)
+        # Legacy and versioned address lookup layouts must both be supported.
+        loaded=deepcopy(tx);loaded["transaction"]["message"]["accountKeys"].pop()
+        loaded["transaction"]["message"]["header"]["numReadonlyUnsignedAccounts"]=2
+        loaded["meta"]["loadedAddresses"]={"writable":[],"readonly":[ref]}
+        self.assertTrue(matches_usdc(loaded,*args))
+        loaded["meta"]["loadedAddresses"]={"writable":[ref],"readonly":[]}
+        self.assertFalse(matches_usdc(loaded,*args))
+        with patch("solana_verify.mainnet_ready",return_value=False) as network,patch("solana_verify.rpc_call",return_value=tx) as rpc:
+            with self.assertRaises(RuntimeError):verify_usdc(*args)
+            rpc.assert_not_called()
+            network.return_value=True
+            self.assertTrue(verify_usdc(*args))
+            rpc.assert_called_once_with("getTransaction",[sig,{"encoding":"json","commitment":"finalized","maxSupportedTransactionVersion":0}],15)
+
     def test_solana_py_canonical_usdc_account_read_only(self):
         from sdk_payment_diagnostics import canonical_usdc_account,usdc_account_status,TOKEN_PROGRAM_ID
         from payment_policy import TREASURY,USDC_MINT
