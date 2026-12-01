@@ -102,7 +102,7 @@ function solPilotPanel(root){
  const show=d=>{clearInterval(tick);if(!out.isConnected)return;out.replaceChildren();const p=d.pilot;if(!p){add(out,"p",l[10]);return}
  const expiry=Date.parse(p.expires_at),active=p.status==="active"&&Date.now()<expiry;const state=add(out,"p","0.001 SOL · "+l[p.status==="verified"?7:active?9:8]);add(out,"p",p.recipient);
  add(out,"p",new Date(p.expires_at).toLocaleString($("lang").value));
- if(p.status==="verified"){add(out,"p",p.signature);return}
+ if(p.status==="verified"){if(p.verified_late)add(out,"p",({en:"Verified late owner test; course payment deadlines unchanged.",ru:"Контрольный перевод подтверждён после истечения срока. Сроки оплаты курсов не изменены.",uk:"Контрольний переказ підтверджено після завершення терміну.",pl:"Test potwierdzony po upływie terminu."})[$("lang").value]);add(out,"p",p.signature);return}
  if(active&&typeof p.url==="string"&&p.url.startsWith("solana:"+p.recipient+"?")){
  const open=add(out,"button",l[4]);open.onclick=()=>{if(Date.now()>=Date.parse(p.expires_at)){open.disabled=true;add(out,"p",l[8]);return}location.href=p.url};tick=setInterval(()=>{if(!out.isConnected||Date.now()>=expiry){clearInterval(tick);open.remove();state.textContent="0.001 SOL · "+l[8]}},1000)}
  const input=add(out,"input");input.placeholder=l[5];input.setAttribute("aria-label",l[5]);input.maxLength=88;
