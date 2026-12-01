@@ -8,13 +8,14 @@ from native_sol import quote_lamports,price
 BINANCE="https://data-api.binance.vision/api/v3/aggTrades?symbol=SOLUSDC&limit=1"
 KRAKEN="https://api.kraken.com/0/public/PostTrade?symbol=SOL%2FUSDC&count=1"
 COINBASE="https://api.exchange.coinbase.com/products/SOL-USDC/ticker"
+BITVAVO="https://api.bitvavo.com/v2/SOL-USDC/trades?limit=1"
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):
         raise RuntimeError("Market data redirect refused")
 
 def read_json(url):
-    if url not in (BINANCE,KRAKEN,COINBASE):raise ValueError("Invalid market source")
+    if url not in (BINANCE,KRAKEN,COINBASE,BITVAVO):raise ValueError("Invalid market source")
     with build_opener(NoRedirect()).open(Request(url,headers={"Accept":"application/json","User-Agent":"Zer0LifeAcademy/1.0"}),timeout=4) as response:
         payload=response.read(65537)
         if len(payload)>65536:raise RuntimeError("Market response too large")
@@ -43,6 +44,13 @@ def parse_coinbase(data):
     if stamp.tzinfo is None:raise ValueError("Missing timezone")
     return ("coinbase",str(price(data["price"])),stamp)
 
+def parse_bitvavo(data):
+    if not isinstance(data,list) or len(data)!=1:raise ValueError("Invalid Bitvavo trade")
+    item=data[0]
+    if type(item["timestamp"]) is not int or not isinstance(item["id"],str) or not item["id"]:
+        raise ValueError("Invalid trade identity or timestamp")
+    return ("bitvavo",str(price(item["price"])),datetime.fromtimestamp(item["timestamp"]/1000,timezone.utc))
+
 def collect(fetch=read_json,clock=lambda:datetime.now(timezone.utc)):
     """Use a reserve exchange only when a primary exchange is unavailable or stale."""
     from datetime import timedelta
@@ -52,7 +60,7 @@ def collect(fetch=read_json,clock=lambda:datetime.now(timezone.utc)):
         try:
             q=parse(fetch(url));quotes.append(q);statuses[name]="received"
         except HTTPError as exc:
-            statuses[name]="rate_limited" if exc.code==429 else "http_error"
+            statuses[name]="rate_limited" if exc.code==429 else "access_denied" if exc.code in (401,403,451) else "http_"+str(exc.code) if 400<=exc.code<=599 else "http_error"
         except (URLError,OSError):
             statuses[name]="unreachable"
         except (ValueError,TypeError,KeyError,AttributeError,RuntimeError,OverflowError,IndexError):
@@ -69,6 +77,11 @@ def collect(fetch=read_json,clock=lambda:datetime.now(timezone.utc)):
         now=clock();usable=fresh(now)
     else:
         statuses["coinbase"]="standby"
+    if len(usable)<2:
+        read("bitvavo",BITVAVO,parse_bitvavo)
+        now=clock();usable=fresh(now)
+    else:
+        statuses["bitvavo"]="standby"
     return usable,statuses,now
 
 def observations(fetch=read_json):
@@ -119,6 +132,7 @@ def log_release_diagnostic():
               " binance="+result.get("source_status",{}).get("binance","unknown")+
               " kraken="+result.get("source_status",{}).get("kraken","unknown")+
               " coinbase="+result.get("source_status",{}).get("coinbase","unknown")+
+              " bitvavo="+result.get("source_status",{}).get("bitvavo","unknown")+
               " owner_pilot="+("verified" if result.get("owner_pilot_verified") is True else "not_verified")+
               " issuance=closed",flush=True)
     except Exception:
