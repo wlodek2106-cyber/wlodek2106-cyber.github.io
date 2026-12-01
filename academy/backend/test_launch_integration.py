@@ -591,6 +591,8 @@ class LaunchIntegration(unittest.TestCase):
                 self.assertFalse(own_diag["chain_verified_now"])
                 self.assertNotIn("signature",own_diag["invoice"])
                 self.assertNotIn("email",own_diag)
+                self.assertGreaterEqual(own_diag["security"]["active_sessions"],1)
+                self.assertNotIn("token_digest",own_diag["security"])
                 with self.assertRaises(PermissionError): diagnosis_report("invalid-token")
                 from support_center import create as support_create,listing as support_list,thread as support_thread,reply as support_reply,close as support_close
                 ticket={"category":"ai","subject":"Synthetic support","body":"Test issue","consent":True}
