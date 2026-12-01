@@ -14,6 +14,28 @@ def packages(inventory):
             "languages":languages,"private_slots":sum(sum(v.values()) for v in languages.values()),"target":days*8})
     return rows
 
+def module_configuration():
+    from ai_models import status
+    from certificate_mail import configured
+    from marketplace_release import readiness
+    return {
+        "registration_open":os.getenv("ACADEMY_REGISTRATION_ENABLED")=="true",
+        "course_checkout_configured":all(os.getenv(k)=="true" for k in ("ACADEMY_CHECKOUT_READY","ACADEMY_PAYMENTS_ENABLED")),
+        "marketplace":readiness(),
+        "remote_ai_roles":[r["role"] for r in status() if r["available"]],
+        "local_ai_requires_device_check":True,
+        "certificate_email_configured":configured(),
+        "external_services_verified":False,
+    }
+
+def certificate_queue(cur):
+    cur.execute("""SELECT count(*) FILTER(WHERE sent_at IS NOT NULL),
+        count(*) FILTER(WHERE sent_at IS NULL AND attempts<5 AND created_at>now()-interval '23 hours'),
+        count(*) FILTER(WHERE sent_at IS NULL AND (attempts>=5 OR created_at<=now()-interval '23 hours'))
+        FROM certificate_email_outbox""")
+    accepted,pending,attention=cur.fetchone()
+    return {"provider_accepted":accepted,"pending":pending,"support_required":attention,"delivery_verified":False}
+
 def collect(cur):
     from security_center import inspect
     from content_vault import inventory
@@ -34,6 +56,7 @@ def collect(cur):
         "tables":tables,"integrity_pass":diag["database_checks_pass"],
         "integrity":diag["checks"],"launch":launch,"checkout_configured":checkout,
         "incidents":incidents,"urgent_incidents":urgent,"open_support":support,
+        "module_configuration":module_configuration(),"certificate_queue":certificate_queue(cur),
         "live_payment_tested":False,"commercial_approved":False,"read_only":True}
 
 def report(token):
