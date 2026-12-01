@@ -51,6 +51,24 @@ CREATE TABLE IF NOT EXISTS payment_invoices (
 );
 CREATE INDEX IF NOT EXISTS payment_invoices_student_idx ON payment_invoices(student_id);
 
+-- Native SOL invoices retain the exact USDC reference value and server quote.
+-- Legacy invoices without a SOL quote remain readable, but cannot enter the SOL settlement path.
+ALTER TABLE payment_invoices ADD COLUMN IF NOT EXISTS sol_quote_usdc_atomic bigint;
+ALTER TABLE payment_invoices ADD COLUMN IF NOT EXISTS sol_quote_rate numeric;
+ALTER TABLE payment_invoices ADD COLUMN IF NOT EXISTS sol_quoted_at timestamptz;
+ALTER TABLE payment_invoices DROP CONSTRAINT IF EXISTS payment_invoices_sol_quote_check;
+ALTER TABLE payment_invoices ADD CONSTRAINT payment_invoices_sol_quote_check CHECK (
+    (sol_quote_usdc_atomic IS NULL AND sol_quote_rate IS NULL AND sol_quoted_at IS NULL)
+    OR (
+        asset='SOL' AND sol_quote_usdc_atomic IS NOT NULL AND sol_quote_usdc_atomic>0
+        AND sol_quote_rate IS NOT NULL AND sol_quote_rate BETWEEN 0.01 AND 1000000
+        AND sol_quoted_at IS NOT NULL AND sol_quoted_at<=created_at
+        AND expires_at<=sol_quoted_at+interval '5 minutes'
+        AND amount_atomic=ceil(sol_quote_usdc_atomic::numeric*1000/sol_quote_rate)
+    )
+);
+
+
 ALTER TABLE students ADD COLUMN IF NOT EXISTS first_name text;
 ALTER TABLE students ADD COLUMN IF NOT EXISTS last_name text;
 ALTER TABLE certificates ADD COLUMN IF NOT EXISTS recipient_name text;
