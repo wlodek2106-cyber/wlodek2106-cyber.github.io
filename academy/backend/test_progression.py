@@ -1189,6 +1189,24 @@ class ProgressTests(unittest.TestCase):
             self.assertEqual(scan(rpc,"payer","recipient",ref,100,self.t)["status"],"not_found")
         result=scan(lambda m,p:[],"payer","recipient",ref,100,self.t)
         self.assertFalse(result["safe_to_retry"])
+        self.assertFalse(result["rpc_unavailable"])
+        def outage(method,params):
+            raise TimeoutError("synthetic outage")
+        result=scan(outage,"payer","recipient",ref,100,self.t)
+        self.assertTrue(result["incomplete"])
+        self.assertTrue(result["rpc_unavailable"])
+        self.assertFalse(result["safe_to_retry"])
+        def partial(method,params):
+            if method=="getSignaturesForAddress":
+                return [{"signature":s,"confirmationStatus":"finalized","err":None} for s in signatures]
+            if params[0]==signatures[1]: raise TimeoutError("synthetic outage")
+            return {"synthetic":True}
+        with patch("marketplace_reconcile.matches",return_value=True):
+            result=scan(partial,"payer","recipient",ref,100,self.t)
+            self.assertEqual(result["matches"],signatures[:1])
+            self.assertTrue(result["incomplete"])
+            self.assertTrue(result["rpc_unavailable"])
+            self.assertFalse(result["safe_to_retry"])
     def test_marketplace_release_guard(self):
         from marketplace_release import readiness,enabled
         from unittest.mock import patch
