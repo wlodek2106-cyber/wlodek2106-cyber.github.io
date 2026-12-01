@@ -5,7 +5,7 @@ from urllib.parse import urlencode
 from database import transaction
 from partners import owner
 from checkout import reference_key
-from native_sol import verify_sol,mainnet_ready,decode58
+from native_sol import verify_sol,mainnet_ready,decode58,rpc_call
 from payment_policy import TREASURY
 
 AMOUNT=1000000
@@ -80,3 +80,33 @@ def confirm(token,identifier,signature):
         cur.execute("""UPDATE sol_owner_pilot SET signature=%s,verified_at=now() WHERE id=%s
             RETURNING id,reference,recipient,created_at,expires_at,signature,verified_at""",(signature,identifier))
         return payload(cur.fetchone(),datetime.now(timezone.utc))
+
+def release_evidence():
+    """Only boolean evidence, scoped to current configured owners and treasury."""
+    import os
+    if os.getenv("ACADEMY_ADMIN_ENABLED")!="true":return False
+    ids=[int(x.strip()) for x in os.getenv("ACADEMY_PARTNER_ADMIN_IDS","").split(",")
+         if x.strip().isascii() and x.strip().isdigit() and 0<int(x.strip())<2**63]
+    if not ids:return False
+    with transaction() as cur:
+        cur.execute("""SELECT EXISTS (SELECT 1 FROM sol_owner_pilot
+            WHERE owner_id=ANY(%s) AND recipient=%s AND signature IS NOT NULL AND verified_at IS NOT NULL)""",(ids,TREASURY))
+        return bool(cur.fetchone()[0])
+
+def discover(token):
+    """Recover a transfer by the original reference, never initiate a new transfer."""
+    sid=owner(token)
+    with transaction() as cur:row=latest(cur,sid)
+    if not row:return {"pilot":None}
+    now=datetime.now(timezone.utc)
+    if row[5]:return payload(row,now)
+    if row[2]!=TREASURY or not mainnet_ready():raise RuntimeError("Mainnet verification unavailable")
+    entries=rpc_call("getSignaturesForAddress",[row[1],{"commitment":"finalized","limit":10}])
+    if not isinstance(entries,list):raise RuntimeError("RPC unavailable")
+    for item in entries[:10]:
+        if not isinstance(item,dict) or item.get("err") is not None:continue
+        sig=item.get("signature")
+        if not isinstance(sig,str):continue
+        try:return confirm(token,str(row[0]),sig)
+        except ValueError:continue
+    return {**payload(row,now),"discovery":"not_verified"}
