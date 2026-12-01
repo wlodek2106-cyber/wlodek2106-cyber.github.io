@@ -358,6 +358,30 @@ class ProgressTests(unittest.TestCase):
         self.assertFalse(preflight(fetch_reserve,lambda:now)["available"])
 
 
+    def test_solana_py_canonical_usdc_account_read_only(self):
+        from sdk_payment_diagnostics import canonical_usdc_account,usdc_account_status,TOKEN_PROGRAM_ID
+        from payment_policy import TREASURY,USDC_MINT
+        from solders.pubkey import Pubkey
+        from unittest.mock import patch
+        ata=canonical_usdc_account()
+        self.assertEqual(len(bytes(Pubkey.from_string(ata))),32)
+        self.assertNotEqual(ata,TREASURY)
+        info={"owner":TREASURY,"mint":USDC_MINT,"tokenAmount":{"decimals":6},"state":"initialized"}
+        data={"value":{"owner":str(TOKEN_PROGRAM_ID),"data":{"parsed":{"type":"account","info":info}}}}
+        with patch("sdk_payment_diagnostics.rpc_call",return_value=data) as rpc:
+            self.assertEqual(usdc_account_status(False),"network_unverified")
+            rpc.assert_not_called()
+            self.assertEqual(usdc_account_status(True),"ready")
+            rpc.assert_called_once_with("getAccountInfo",[ata,{"encoding":"jsonParsed","commitment":"finalized"}])
+            info["state"]="frozen"
+            self.assertEqual(usdc_account_status(True),"not_initialized")
+            info["mint"]=TREASURY
+            self.assertEqual(usdc_account_status(True),"invalid_account")
+            rpc.return_value={"value":None}
+            self.assertEqual(usdc_account_status(True),"not_created")
+            rpc.side_effect=RuntimeError()
+            self.assertEqual(usdc_account_status(True),"unavailable")
+
     def test_sol_release_diagnostic_separates_market_and_network(self):
         from sol_market_data import release_diagnostic,log_release_diagnostic
         from unittest.mock import patch
