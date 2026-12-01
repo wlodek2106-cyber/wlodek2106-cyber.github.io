@@ -553,6 +553,13 @@ def dispatch(method,path,body,token):
                 raise RuntimeError("Localized exam IDs do not match")
             bank=translated
             exam_language=body["lang"]
+        if 31<=day<=45 and body.get("lang") in ("ru","uk","pl"):
+            translated=json.loads(Path(__file__).with_name("quiz31_45_translations.json").read_text()).get(body["lang"],{}).get(str(day))
+            if translated is not None:
+                if [q["id"] for q in bank]!=[q["id"] for q in translated]:
+                    raise RuntimeError("Localized exam IDs do not match")
+                bank=translated
+                exam_language=body["lang"]
         attempt=start_exam(token,day,bank)
         return 200,{**attempt,"content_language":exam_language}
     if path=="/exams/submit" and method=="POST":
