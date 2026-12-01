@@ -33,13 +33,13 @@ def submit(token,invoice,signature):
 
 def items(cur,sid=None,after=0):
     if type(after) is not int or not 0<=after<=9223372036854775807: raise ValueError("Invalid cursor")
-    cur.execute("""SELECT t.id,t.invoice_id,t.signature,t.status,t.note,t.created_at,i.plan,i.amount_atomic,i.student_id,i.signature,t.verification,t.checked_at
+    cur.execute("""SELECT t.id,t.invoice_id,t.signature,t.status,t.note,t.created_at,i.plan,i.amount_atomic,i.student_id,i.signature,t.verification,t.checked_at,i.asset
         FROM payment_support t JOIN payment_invoices i ON i.id=t.invoice_id
         WHERE (%s::bigint IS NULL OR i.student_id=%s) AND t.id>%s ORDER BY t.id LIMIT 51""",(sid,sid,after))
     rows=cur.fetchall()
     out=[{"id":i,"invoice":str(inv),"signature":sig,"status":st,"note":n,"created_at":c.isoformat(),"plan":p,
-        "amount_atomic":str(a),"student_id":s,"invoice_signature":isig,"verification":v,"checked_at":checked.isoformat() if checked else None}
-        for i,inv,sig,st,n,c,p,a,s,isig,v,checked in rows[:50]]
+        "asset":asset,"amount_atomic":str(a),"student_id":s,"invoice_signature":isig,"verification":v,"checked_at":checked.isoformat() if checked else None}
+        for i,inv,sig,st,n,c,p,a,s,isig,v,checked,asset in rows[:50]]
     return {"items":out,"next_after":out[-1]["id"] if len(rows)>50 else None}
 
 def student_items(token,after):
