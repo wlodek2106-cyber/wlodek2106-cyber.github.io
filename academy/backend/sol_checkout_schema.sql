@@ -29,3 +29,19 @@ SELECT id,student_id,plan,asset,
        amount_atomic AS received_atomic, reference,recipient,created_at,expires_at,signature,paid_at
 FROM payment_invoices
 WHERE asset='USDC' OR (asset='SOL' AND sol_quote_usdc_atomic IS NOT NULL);
+
+-- Owner-only wallet compatibility trial, isolated from course and partner revenue.
+CREATE TABLE IF NOT EXISTS sol_owner_pilot (
+    id uuid PRIMARY KEY,
+    owner_id bigint NOT NULL REFERENCES students(id),
+    reference text UNIQUE NOT NULL,
+    recipient text NOT NULL,
+    amount_atomic bigint NOT NULL CHECK(amount_atomic=1000000),
+    created_at timestamptz NOT NULL,
+    expires_at timestamptz NOT NULL,
+    signature text UNIQUE,
+    verified_at timestamptz,
+    CHECK(expires_at=created_at+interval '5 minutes'),
+    CHECK((signature IS NULL)=(verified_at IS NULL))
+);
+CREATE INDEX IF NOT EXISTS sol_owner_pilot_owner_idx ON sol_owner_pilot(owner_id,created_at DESC);
