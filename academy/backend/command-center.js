@@ -96,6 +96,46 @@ const solPilotWords={
  ru:["Контрольный платёж SOL","Реальный перевод 0,001 SOL плюс комиссия сети на кошелёк академии. Это не покупка курса; автоматического возврата нет. Продолжайте только если распоряжаетесь средствами и согласны на тест.","Создать тестовый счёт","Восстановить тест","Открыть кошелёк","Подпись транзакции","Проверить перевод","Подтверждён","Истёк — не оплачивайте. Ранее совершённый перевод можно проверить.","Активен","Нет тестового счёта","Ошибка запроса. Проверьте соединение или существующий счёт.","Создать тестовый счёт на 0,001 SOL? Средства не переводятся без подтверждения в кошельке."],
  uk:["Контрольний платіж SOL","Реальний переказ 0,001 SOL плюс комісія мережі на гаманець академії. Це не купівля курсу; автоматичного повернення немає.","Створити тестовий рахунок","Відновити тест","Відкрити гаманець","Підпис транзакції","Перевірити переказ","Підтверджено","Термін минув — не сплачуйте. Попередній переказ можна перевірити.","Активний","Немає тестового рахунку","Помилка запиту. Перевірте з’єднання або наявний рахунок.","Створити тестовий рахунок на 0,001 SOL? Кошти не переказуються без підтвердження у гаманці."],
  pl:["Test płatności SOL właściciela","Rzeczywisty przelew 0,001 SOL plus opłata sieciowa do portfela akademii. To nie zakup kursu; brak automatycznego zwrotu.","Utwórz rachunek testowy","Wczytaj test","Otwórz portfel","Podpis transakcji","Zweryfikuj przelew","Potwierdzony","Wygasł — nie płać. Wcześniejszy przelew można sprawdzić.","Aktywny","Brak rachunku testowego","Błąd żądania. Sprawdź połączenie lub istniejący rachunek.","Utworzyć rachunek testowy na 0,001 SOL? Środki nie zostaną przesłane bez potwierdzenia w portfelu."]};
+// Wallet Standard discovery protocol: https://github.com/wallet-standard/wallet-standard
+// Explicit local-only scan; never request wallet accounts, connect, sign or broadcast.
+function discoverPaymentWallets(host,notify){
+ const registry=new Map();
+ function report(){notify([...registry.values()])}
+ const api=Object.freeze({register(...wallets){
+  const added=[];
+  for(const w of wallets.slice(0,32)){
+   if(registry.size>=32||registry.has(w))continue;
+   try{
+    if(!w||typeof w.name!=="string"||!Array.isArray(w.chains)||!w.chains.includes("solana:mainnet"))continue;
+    const features=w.features||{};
+    const send=typeof features["solana:signAndSendTransaction"]?.signAndSendTransaction==="function";
+    const sign=typeof features["solana:signTransaction"]?.signTransaction==="function";
+    if(!send&&!sign)continue;
+    registry.set(w,{name:w.name.slice(0,80),send,sign});added.push(w);
+   }catch(_){}
+  }
+  report();return ()=>{for(const w of added)registry.delete(w);report()};
+ }});
+ const listener=e=>{try{if(typeof e.detail==="function")e.detail(api)}catch(_){}};
+ host.addEventListener("wallet-standard:register-wallet",listener);
+ try{host.dispatchEvent(new CustomEvent("wallet-standard:app-ready",{detail:api}))}catch(_){}
+ return ()=>host.removeEventListener("wallet-standard:register-wallet",listener);
+}
+function walletDiscoveryPanel(root){
+ const lang=$("lang").value;
+ const l=({en:["Check browser wallets","Detect compatible Solana wallet extensions in this browser without connecting, signing or paying.","Scan wallets","No compatible extension detected. Mobile wallets may still support Solana Pay QR or links.","Detected (not verified for payment):","Can sign and send","Can sign","Scan again"],
+ ru:["Проверка кошельков браузера","Поиск совместимых расширений Solana без подключения, подписи или оплаты. Результат остаётся в браузере.","Найти кошельки","Расширения не обнаружены. Мобильный кошелёк всё ещё может поддерживать QR и ссылки Solana Pay.","Обнаружены (оплата не проверена):","Подпись и отправка","Подпись","Проверить снова"],
+ uk:["Перевірка гаманців браузера","Пошук сумісних розширень Solana без підключення, підпису або оплати.","Знайти гаманці","Розширення не знайдено. Мобільні гаманці можуть підтримувати QR та посилання Solana Pay.","Знайдено (оплату не перевірено):","Підпис і надсилання","Підпис","Перевірити знову"],
+ pl:["Sprawdź portfele przeglądarki","Wykrywanie rozszerzeń Solana bez łączenia, podpisu i płatności.","Wyszukaj portfele","Nie wykryto rozszerzeń. Portfele mobilne mogą obsługiwać QR i linki Solana Pay.","Wykryto (płatność niezweryfikowana):","Podpis i wysłanie","Podpis","Sprawdź ponownie"]})[lang];
+ const s=add(root,"article");add(s,"h3",l[0]);add(s,"p",l[1]);
+ const button=add(s,"button",l[2]),out=add(s,"div");button.type="button";out.setAttribute("role","status");
+ button.onclick=()=>{
+  button.disabled=true;out.replaceChildren();let items=[],active=true;
+  const stop=discoverPaymentWallets(window,data=>{if(active)items=data});
+  setTimeout(()=>{active=false;stop();if(!out.isConnected)return;out.replaceChildren();add(out,"p",items.length?l[4]:l[3]);for(const w of items)add(out,"p",w.name+" · "+l[w.send?5:6]);button.textContent=l[7];button.disabled=false},1200);
+ };
+}
+
 function solPilotPanel(root){
  const l=solPilotWords[$("lang").value]||solPilotWords.en,s=add(root,"article");
  add(s,"h3",l[0]);add(s,"p",l[1]);
@@ -145,7 +185,7 @@ function ownerPanel(root){
  item(8,q.provider_accepted);item(9,q.pending);item(10,q.support_required);item(11,d.open_support);item(12,d.urgent_incidents);item(13,l[d.integrity_pass?18:19]);
  add(s,"h3",l[23]);for(const blocker of m.marketplace.blockers)add(s,"p",blocker.replaceAll("_"," "));
  solDiagnosticPanel(s);
- solPilotPanel(s);
+ solPilotPanel(s);walletDiscoveryPanel(s);
  add(s,"p",l[22]);add(s,"p",l[21]+": "+new Date(d.as_of).toLocaleString($("lang").value));
 }
 function render(){document.documentElement.lang=$("lang").value;document.querySelectorAll("[data-i]").forEach(e=>e.textContent=w()[Number(e.dataset.i)]);$("tools").replaceChildren();for(const [i,path] of tools){const a=add($("tools"),"article");link(a,w()[i],path)}
