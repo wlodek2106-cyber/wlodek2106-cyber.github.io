@@ -105,7 +105,7 @@ class CheckoutIntegration(unittest.TestCase):
                     with patch.object(pilot,"owner",side_effect=PermissionError("Owner only")),patch.object(pilot,"mainnet_ready") as rpc:
                         with self.assertRaises(PermissionError):pilot.create(stranger,True)
                         rpc.assert_not_called()
-                    with patch.object(pilot,"owner",return_value=student),patch.object(pilot,"transaction",shared),patch.object(pilot,"mainnet_ready",return_value=True),patch.object(pilot,"verify_sol",return_value=True) as verify:
+                    with patch.object(pilot,"owner",return_value=student),patch.object(pilot,"transaction",shared),patch.object(pilot,"mainnet_ready",return_value=True),patch.object(pilot,"inspect_sol",return_value="verified") as verify:
                         with self.assertRaises(ValueError):pilot.create(token,False)
                         before=report(cur,7)["alltime"]["gross_atomic"]
                         test=pilot.create(token,True)["pilot"]
@@ -113,7 +113,7 @@ class CheckoutIntegration(unittest.TestCase):
                         self.assertIn("amount=0.001",test["url"])
                         self.assertEqual(pilot.create(token,True)["pilot"]["id"],test["id"])
                         sig="1"*64
-                        with patch.object(pilot,"verify_sol",return_value=False):
+                        with patch.object(pilot,"inspect_sol",return_value="missing_reference"):
                             with self.assertRaises(ValueError):pilot.confirm(token,test["id"],sig)
                         with patch.object(pilot,"rpc_call",return_value=[{"signature":sig,"err":None}]) as discover_rpc:
                             done=pilot.discover(token)["pilot"]
