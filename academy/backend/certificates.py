@@ -28,18 +28,15 @@ def issue_completed(cur,eid):
     code,issued,recipient=cur.fetchone()
     return {"code":code,"issued_at":issued.isoformat(),"recipient_name":recipient,**core_program(row[4])}
 
-def delivery_status(token):
-    """Report only the authenticated student's certificate and provider acceptance."""
+def delivery_status_for_student(cur,student):
+    """Internal helper: caller must authenticate the student before querying."""
     from certificate_mail import configured
-    student=authenticate(token)
-    if student is None: raise PermissionError("Authentication required")
-    with transaction() as cur:
-        cur.execute("""SELECT c.enrollment_id,o.sent_at,o.attempts,
-            o.created_at>now()-interval '23 hours'
-            FROM enrollments e JOIN certificates c ON c.enrollment_id=e.id
-            LEFT JOIN certificate_email_outbox o ON o.enrollment_id=c.enrollment_id
-            WHERE e.student_id=%s AND e.paid_at IS NOT NULL""",(student,))
-        row=cur.fetchone()
+    cur.execute("""SELECT c.enrollment_id,o.sent_at,o.attempts,
+        o.created_at>now()-interval '23 hours'
+        FROM enrollments e JOIN certificates c ON c.enrollment_id=e.id
+        LEFT JOIN certificate_email_outbox o ON o.enrollment_id=c.enrollment_id
+        WHERE e.student_id=%s AND e.paid_at IS NOT NULL""",(student,))
+    row=cur.fetchone()
     if not row:
         return {"certificate_ready":False,"email_status":"not_issued"}
     _,sent,attempts,within_window=row
@@ -47,6 +44,12 @@ def delivery_status(token):
             "support_required" if attempts is None or attempts>=5 or not within_window else "pending")
     return {"certificate_ready":True,"email_status":status,"attempts":attempts or 0,
             "accepted_at":sent.isoformat() if sent else None}
+
+def delivery_status(token):
+    student=authenticate(token)
+    if student is None: raise PermissionError("Authentication required")
+    with transaction() as cur:
+        return delivery_status_for_student(cur,student)
 
 def issue_certificate(token):
     student=authenticate(token)
