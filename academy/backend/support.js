@@ -139,6 +139,7 @@ function accountDiagnosis(){
  add(out,"p",l[19]+": "+l[{none:20,active:21,expired:22,paid:23}[r.invoice.status]]+(r.invoice.plan?" · "+r.invoice.plan.toUpperCase():""));add(out,"p",l[34]);add(out,"p",l[24]+": "+r.payment_support_open);
  add(out,"p",l[25]+": "+l[sec.mfa_enabled?28:29]);add(out,"p",l[26]+": "+sec.passkeys);if(sec.mfa_enabled)add(out,"p",l[27]+": "+sec.recovery_remaining);
  if(r.certificate){const cw=certificateDiagWords[$("lang").value],index={not_issued:1,not_configured:2,pending:3,provider_accepted:4,support_required:5}[r.certificate.email_status];if(index)add(out,"p",cw[0]+": "+cw[index]);if(r.certificate.certificate_ready){const a=add(out,"a",cw[6]);a.href="/dashboard?lang="+$("lang").value}}
+ if(Number.isInteger(sec.active_sessions)){const sw={en:"Active sessions (including this one)",ru:"Активные сессии (включая текущую)",uk:"Активні сесії (включно з поточною)",pl:"Aktywne sesje (w tym bieżąca)"};add(out,"p",sw[$("lang").value]+": "+sec.active_sessions)}
  add(out,"p",l[30]+": "+new Date(r.as_of).toLocaleString($("lang").value));const link=add(out,"a",l[31]);link.href="/dashboard?lang="+$("lang").value;
  const choose=add(out,"button",l[32]);choose.onclick=()=>{if(!token||mode||busy)return;$("category").value=x.reason==="payment_required"||r.payment_support_open?"payment":x.reason==="available"?"account":"learning";$("subject").focus();if(!out.querySelector("[data-category-notice]")){const note=add(out,"p",l[33]);note.dataset.categoryNotice="1"}};
  }finally{b.disabled=false}});
