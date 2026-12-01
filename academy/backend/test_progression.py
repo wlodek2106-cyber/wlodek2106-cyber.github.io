@@ -325,15 +325,16 @@ class ProgressTests(unittest.TestCase):
         from sol_market_data import release_diagnostic,log_release_diagnostic
         from unittest.mock import patch
         fixture={"available":True,"invoice_issuance_enabled":False}
-        with patch("sol_market_data.preflight",return_value=dict(fixture)),patch("native_sol.mainnet_ready",return_value=False):
+        with patch("sol_market_data.preflight",return_value=dict(fixture)),patch("native_sol.mainnet_ready",return_value=False),patch("sol_owner_pilot.release_evidence",return_value=True):
             result=release_diagnostic()
+            self.assertTrue(result["owner_pilot_verified"])
             self.assertTrue(result["available"])
             self.assertFalse(result["mainnet_rpc_verified"])
             self.assertFalse(result["wallet_compatibility_verified"])
             self.assertFalse(result["live_settlement_verified"])
         with patch("sol_market_data.release_diagnostic",return_value={"available":False,"mainnet_rpc_verified":True}),patch("builtins.print") as log:
             log_release_diagnostic()
-            log.assert_called_once_with("SOL preflight: market_data=unavailable mainnet_rpc=ok binance=unknown kraken=unknown issuance=closed",flush=True)
+            log.assert_called_once_with("SOL preflight: market_data=unavailable mainnet_rpc=ok binance=unknown kraken=unknown owner_pilot=not_verified issuance=closed",flush=True)
 
     def test_native_sol_mainnet_only(self):
         from native_sol import verify_sol,mainnet_ready,MAINNET_GENESIS
