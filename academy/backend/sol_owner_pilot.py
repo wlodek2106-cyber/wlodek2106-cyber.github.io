@@ -130,6 +130,9 @@ def release_evidence():
 def discover(token):
     """Recover a transfer by the original reference, never initiate a new transfer."""
     sid=owner(token)
+    current=status(token)
+    if current.get("receipt_note") or not current.get("pilot") or current["pilot"]["status"]=="verified":
+        return current
     with transaction() as cur:row=latest(cur,sid)
     if not row:return {"pilot":None}
     now=datetime.now(timezone.utc)
@@ -258,4 +261,6 @@ def acknowledge_receipt(token,signature,consent):
                 UNION ALL SELECT 1 FROM sol_owner_receipt_note WHERE signature=%s LIMIT 1""",(signature,signature,signature,signature))
             if cur.fetchone():raise ValueError("Signature already used")
             cur.execute("INSERT INTO sol_owner_receipt_note(pilot_id,signature) VALUES (%s,%s)",(row[0],signature))
-    return status(token)
+    result=status(token)
+    print("SOL owner receipt acknowledgement: recorded",flush=True)
+    return result
