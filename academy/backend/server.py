@@ -277,7 +277,7 @@ class Handler(BaseHTTPRequestHandler):
                 # Native registration remains available even if the dashboard JS fails.
                 body=body.replace(b'<form id="login">',b'<form id="login" method="post" action="/login">',1)
                 body=body.replace(b'<form id="register" hidden novalidate>',b'<form id="register" hidden novalidate method="post" action="/register">',1)
-                body=body.replace(b'<section id="auth">',b'<section id="auth"><p style="text-align:center"><a href="'+signup_url+b'">Create account / Регистрация (simple form)</a></p>',1)
+                body=body.replace(b'<section id="auth">',b'<section id="auth"><p style="text-align:center"><a href="'+signup_url+'">Create account / Регистрация (simple form)</a></p>'.encode("utf-8"),1)
                 if not classic: body=dashboard_shell(body)
                 # Static recovery link stays usable even if optional UI JavaScript fails.
                 recovery=(b'<p id="zRecoveryLink" style="text-align:center;font-size:12px;opacity:.78"><a href="/dashboard">Modern interface</a></p>' if classic else
