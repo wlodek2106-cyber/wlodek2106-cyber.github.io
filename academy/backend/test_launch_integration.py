@@ -8,6 +8,55 @@ from lesson01 import LESSON
 
 @unittest.skipUnless(os.getenv("ACADEMY_DATABASE_URL"),"Database not configured")
 class LaunchIntegration(unittest.TestCase):
+    def test_imported_curriculum_delivery(self):
+        """Check the real stored curriculum with a read-only snapshot; never create exam sessions."""
+        import api
+        from assessment import prepare_attempt,grade_attempt
+        from content_vault import validate,require_original_exam,LANGS,KINDS
+        with transaction() as cur:
+            cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            cur.execute("SET LOCAL statement_timeout='5s'")
+            cur.execute("SELECT kind,lesson,language,content FROM private_curriculum")
+            snapshot={(kind,day,lang):content for kind,day,lang,content in cur.fetchall()}
+        # An empty developer installation can still run the original fixture-based integration.
+        if not snapshot and os.getenv("RENDER_SERVICE_NAME")!="zer0life-academy":
+            return
+        expected={(kind,day,lang) for kind in KINDS for day in range(1,46) for lang in LANGS}
+        self.assertEqual(set(snapshot),expected,"Incomplete imported curriculum")
+        for (kind,day,lang),content in snapshot.items():
+            validate(kind,day,lang,content)
+            if kind=="exam":
+                require_original_exam(content)
+        def stored(kind,day,lang):
+            return {"language":lang,"content":snapshot[(kind,day,lang)]}
+        def sample_exam(token,day,bank):
+            attempt,key=prepare_attempt(bank)
+            self.assertEqual(grade_attempt(dict(key),key),{"score":100,"passed":True})
+            return attempt
+        with patch.object(api,"ready",return_value=True),patch("content_vault.get",side_effect=stored) as load,patch("exams.start_exam",side_effect=sample_exam),patch.object(api,"require_lesson",return_value=True) as access:
+            for day in range(1,46):
+                for lang in LANGS:
+                    status,lesson=api.dispatch("GET",f"/lessons/{day}/{lang}",{},"test")
+                    self.assertEqual(status,200)
+                    self.assertEqual(lesson["content_language"],lang)
+                    self.assertEqual(lesson["title"],snapshot[("lesson",day,lang)]["title"])
+                    self.assertEqual(lesson["assignment"],snapshot[("lesson",day,lang)]["assignment"])
+                    self.assertNotIn("questions",lesson)
+                    status,exam=api.dispatch("POST","/exams/start",{"day":day,"lang":lang},"test")
+                    self.assertEqual(status,200)
+                    self.assertEqual(exam["content_language"],lang)
+                    self.assertEqual(len(exam["questions"]),10)
+                    self.assertTrue(all(set(q)=={"id","question","options"} for q in exam["questions"]))
+            self.assertEqual(access.call_count,360)
+            load.reset_mock()
+            access.side_effect=PermissionError("Locked")
+            with self.assertRaises(PermissionError):
+                api.dispatch("GET","/lessons/2/ru",{},None)
+            with self.assertRaises(PermissionError):
+                api.dispatch("POST","/exams/start",{"day":2,"lang":"ru"},None)
+            load.assert_not_called()
+        print("Imported curriculum delivery: 180 lessons and 180 exams checked; read-only snapshot",flush=True)
+
     def test_sale_learning_partner_and_access(self):
         class Rollback(Exception): pass
         suffix=uuid.uuid4().hex
