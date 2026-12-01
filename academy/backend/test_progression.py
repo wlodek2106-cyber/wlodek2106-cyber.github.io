@@ -411,6 +411,28 @@ class ProgressTests(unittest.TestCase):
                 with self.assertRaises(ValueError):wallet_qr("owner","fixture")
                 encode.assert_not_called()
 
+    def test_course_discovery_finalized_mainnet_and_verified_settlement(self):
+        from payment_discovery import discover
+        from checkout import reference_key
+        from unittest.mock import patch
+        ref=reference_key()
+        sig="1"*64
+        with patch.dict("os.environ",{"ACADEMY_PAYMENTS_ENABLED":"true","ACADEMY_CHECKOUT_READY":"true"}),patch("payment_discovery.authenticate",return_value=24),patch("payment_discovery.transaction") as db,patch("payment_discovery.mainnet_ready",return_value=True) as network,patch("payment_discovery.rpc_call",return_value=[{"signature":"bad"},{"signature":sig,"err":"failed"},{"signature":sig,"err":None}]) as rpc,patch("payment_discovery.settle",return_value={"paid":True,"plan":"starter"}) as settle:
+            db.return_value.__enter__.return_value.fetchone.return_value=(ref,None,"starter")
+            self.assertTrue(discover("student","invoice")["paid"])
+            rpc.assert_called_once_with("getSignaturesForAddress",[ref,{"commitment":"finalized","limit":10}],8)
+            settle.assert_called_once_with("student","invoice",sig)
+            rpc.reset_mock();settle.reset_mock();network.return_value=False
+            with self.assertRaises(RuntimeError):discover("student","invoice")
+            rpc.assert_not_called();settle.assert_not_called()
+            network.return_value=True;rpc.return_value=[{"signature":sig,"err":None}]
+            settle.side_effect=ValueError("Invoice mismatch")
+            self.assertFalse(discover("student","invoice")["paid"])
+            db.return_value.__enter__.return_value.fetchone.return_value=None
+            rpc.reset_mock()
+            with self.assertRaises(ValueError):discover("student","foreign-invoice")
+            rpc.assert_not_called()
+
     def test_native_sol_mainnet_only(self):
         from native_sol import verify_sol,mainnet_ready,MAINNET_GENESIS
         from unittest.mock import patch
