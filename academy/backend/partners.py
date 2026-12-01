@@ -39,7 +39,7 @@ def apply(token,profile,wallet,consent):
     return {"status":"pending"}
 SALES="""SELECT i.id,i.plan,i.amount_atomic,i.paid_at,p.id,p.status
 FROM influencer_partners a JOIN referrals r ON r.referrer_id=a.student_id
-JOIN payment_invoices i ON i.student_id=r.student_id AND i.asset='USDC' AND i.paid_at IS NOT NULL
+JOIN course_payment_accounting i ON i.student_id=r.student_id AND i.paid_at IS NOT NULL
 JOIN enrollments e ON e.student_id=r.student_id AND e.payment_signature=i.signature AND e.paid_at IS NOT NULL
 LEFT JOIN influencer_payouts p ON p.invoice_id=i.id
 WHERE a.student_id=%s AND a.status='approved' AND r.created_at>=a.approved_at AND i.paid_at>=a.approved_at"""
