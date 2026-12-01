@@ -7,13 +7,14 @@ from native_sol import quote_lamports,price
 
 BINANCE="https://data-api.binance.vision/api/v3/aggTrades?symbol=SOLUSDC&limit=1"
 KRAKEN="https://api.kraken.com/0/public/PostTrade?symbol=SOL%2FUSDC&count=1"
+COINBASE="https://api.exchange.coinbase.com/products/SOL-USDC/ticker"
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):
         raise RuntimeError("Market data redirect refused")
 
 def read_json(url):
-    if url not in (BINANCE,KRAKEN):raise ValueError("Invalid market source")
+    if url not in (BINANCE,KRAKEN,COINBASE):raise ValueError("Invalid market source")
     with build_opener(NoRedirect()).open(Request(url,headers={"Accept":"application/json","User-Agent":"Zer0LifeAcademy/1.0"}),timeout=4) as response:
         payload=response.read(65537)
         if len(payload)>65536:raise RuntimeError("Market response too large")
@@ -35,8 +36,46 @@ def parse_kraken(data):
     if stamp.tzinfo is None:raise ValueError("Missing timezone")
     return ("kraken",str(price(item["price"])),stamp)
 
+def parse_coinbase(data):
+    if type(data["trade_id"]) is not int or data["trade_id"]<=0:
+        raise ValueError("Invalid Coinbase trade")
+    stamp=datetime.fromisoformat(data["time"].replace("Z","+00:00"))
+    if stamp.tzinfo is None:raise ValueError("Missing timezone")
+    return ("coinbase",str(price(data["price"])),stamp)
+
+def collect(fetch=read_json,clock=lambda:datetime.now(timezone.utc)):
+    """Use a reserve exchange only when a primary exchange is unavailable or stale."""
+    from datetime import timedelta
+    from urllib.error import HTTPError,URLError
+    quotes=[];statuses={}
+    def read(name,url,parse):
+        try:
+            q=parse(fetch(url));quotes.append(q);statuses[name]="received"
+        except HTTPError as exc:
+            statuses[name]="rate_limited" if exc.code==429 else "http_error"
+        except (URLError,OSError):
+            statuses[name]="unreachable"
+        except (ValueError,TypeError,KeyError,AttributeError,RuntimeError,OverflowError,IndexError):
+            statuses[name]="invalid_response"
+    def fresh(now):
+        for name,value,stamp in quotes:
+            statuses[name]="ok" if timedelta(0)<=now-stamp<=timedelta(seconds=60) else "stale"
+        return [q for q in quotes if statuses[q[0]]=="ok"]
+    read("binance",BINANCE,parse_binance)
+    read("kraken",KRAKEN,parse_kraken)
+    now=clock();usable=fresh(now)
+    if len(usable)<2:
+        read("coinbase",COINBASE,parse_coinbase)
+        now=clock();usable=fresh(now)
+    else:
+        statuses["coinbase"]="standby"
+    return usable,statuses,now
+
 def observations(fetch=read_json):
-    return [parse_binance(fetch(BINANCE)),parse_kraken(fetch(KRAKEN))]
+    usable,statuses,now=collect(fetch)
+    # No cherry-picking when fresh independent observations disagree.
+    quote_lamports("starter",False,usable,now)
+    return usable
 
 def invoice_observations():
     """Only trusted, fixed server-side sources; network errors fail closed."""
@@ -46,24 +85,9 @@ def invoice_observations():
         raise RuntimeError("SOL market data unavailable") from exc
 
 def preflight(fetch=read_json,clock=lambda:datetime.now(timezone.utc)):
-    """Inspect both providers even when one fails. Never issue a payment."""
-    from datetime import timedelta
-    from urllib.error import HTTPError,URLError
-    quotes=[];statuses={}
-    for name,url,parse in (("binance",BINANCE,parse_binance),("kraken",KRAKEN,parse_kraken)):
-        try:
-            q=parse(fetch(url));quotes.append(q);statuses[name]="received"
-        except HTTPError as exc:
-            statuses[name]="rate_limited" if exc.code==429 else "http_error"
-        except (URLError,OSError):
-            statuses[name]="unreachable"
-        except (ValueError,TypeError,KeyError,AttributeError,RuntimeError,OverflowError,IndexError):
-            statuses[name]="invalid_response"
-    now=clock()
-    for name,value,stamp in quotes:
-        statuses[name]="ok" if timedelta(0)<=now-stamp<=timedelta(seconds=60) else "stale"
+    quotes,statuses,now=collect(fetch,clock)
     result={"available":False,"invoice_issuance_enabled":False,"source_status":statuses}
-    if any(v!="ok" for v in statuses.values()):
+    if len(quotes)!=2:
         return {**result,"reason":"market_data_unavailable"}
     try:
         q=quote_lamports("starter",False,quotes,now)
@@ -94,6 +118,7 @@ def log_release_diagnostic():
               " mainnet_rpc="+("ok" if result["mainnet_rpc_verified"] else "unavailable")+
               " binance="+result.get("source_status",{}).get("binance","unknown")+
               " kraken="+result.get("source_status",{}).get("kraken","unknown")+
+              " coinbase="+result.get("source_status",{}).get("coinbase","unknown")+
               " owner_pilot="+("verified" if result.get("owner_pilot_verified") is True else "not_verified")+
               " issuance=closed",flush=True)
     except Exception:
