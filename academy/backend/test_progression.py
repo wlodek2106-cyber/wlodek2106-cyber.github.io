@@ -310,6 +310,22 @@ class ProgressTests(unittest.TestCase):
             if scenario=="missing":del broken[KRAKEN]
             self.assertFalse(check(broken)["available"],scenario)
 
+    def test_native_sol_mainnet_only(self):
+        from native_sol import verify_sol,mainnet_ready,MAINNET_GENESIS
+        from unittest.mock import patch
+        from datetime import datetime,timezone
+        now=datetime.now(timezone.utc)
+        signature="1"*64
+        with patch("native_sol.rpc_call",return_value="testnet") as rpc:
+            self.assertFalse(mainnet_ready())
+            with self.assertRaises(RuntimeError):verify_sol(signature,1,"1"*32,now,now)
+            self.assertTrue(all(call.args==("getGenesisHash",[]) for call in rpc.call_args_list))
+        with patch("native_sol.rpc_call",side_effect=[MAINNET_GENESIS,None]) as rpc:
+            self.assertFalse(verify_sol(signature,1,"1"*32,now,now))
+            self.assertEqual(rpc.call_args_list[1].args[1][1]["commitment"],"finalized")
+        with patch("native_sol.rpc_call",side_effect=OSError("offline")):
+            self.assertFalse(mainnet_ready())
+
     def test_native_sol_quote_and_transaction_primitives(self):
         from native_sol import quote_lamports,payment_url,matches,ALPHABET,SYSTEM
         from payment_policy import TREASURY
