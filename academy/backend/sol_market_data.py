@@ -35,15 +35,25 @@ def parse_kraken(data):
     if stamp.tzinfo is None:raise ValueError("Missing timezone")
     return ("kraken",str(price(item["price"])),stamp)
 
+def observations(fetch=read_json):
+    return [parse_binance(fetch(BINANCE)),parse_kraken(fetch(KRAKEN))]
+
+def invoice_observations():
+    """Only trusted, fixed server-side sources; network errors fail closed."""
+    try:
+        return observations()
+    except (OSError,ValueError,TypeError,KeyError,AttributeError,RuntimeError,OverflowError,IndexError) as exc:
+        raise RuntimeError("SOL market data unavailable") from exc
+
 def preflight(fetch=read_json,clock=lambda:datetime.now(timezone.utc)):
     """Owner diagnostics only. Never return an invoice, recipient or payment URL."""
     try:
-        observations=[parse_binance(fetch(BINANCE)),parse_kraken(fetch(KRAKEN))]
-        q=quote_lamports("starter",False,observations,clock())
+        quotes=observations(fetch)
+        q=quote_lamports("starter",False,quotes,clock())
     except (OSError,ValueError,TypeError,KeyError,AttributeError,RuntimeError,OverflowError,IndexError):
         return {"available":False,"reason":"market_data_unavailable_or_inconsistent","invoice_issuance_enabled":False}
     return {"available":True,"rate":q["sol_usdc_rate"],"observed_at":q["quoted_at"],
-            "sources":[{"name":n,"rate":p,"trade_at":t.isoformat()} for n,p,t in observations],
+            "sources":[{"name":n,"rate":p,"trade_at":t.isoformat()} for n,p,t in quotes],
             "invoice_issuance_enabled":False}
 
 def owner_preflight(token):
