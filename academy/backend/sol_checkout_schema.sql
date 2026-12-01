@@ -48,3 +48,10 @@ CREATE INDEX IF NOT EXISTS sol_owner_pilot_owner_idx ON sol_owner_pilot(owner_id
 
 -- Late confirmation is allowed exclusively for an isolated owner pilot.
 ALTER TABLE sol_owner_pilot ADD COLUMN IF NOT EXISTS verified_late boolean NOT NULL DEFAULT false;
+
+-- Acknowledged receipts are not settlements or proof of wallet compatibility.
+CREATE TABLE IF NOT EXISTS sol_owner_receipt_note (
+    pilot_id uuid PRIMARY KEY REFERENCES sol_owner_pilot(id),
+    signature text UNIQUE NOT NULL,
+    acknowledged_at timestamptz NOT NULL DEFAULT now()
+);
