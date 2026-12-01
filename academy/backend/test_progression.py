@@ -935,6 +935,29 @@ class ProgressTests(unittest.TestCase):
 
     def setUp(self):
         self.t = datetime(2026,11,24,tzinfo=timezone.utc)
+    def test_localized_practice_all_fallback_days(self):
+        import json
+        from pathlib import Path
+        from localized_practice import localize_fallback_prompts
+        base=Path(__file__).parent
+        for name,days in (("lessons07_15_translations.json",range(7,16)),("lessons16_30_translations.json",range(16,31)),("vip_translations.json",range(31,46))):
+            data=json.loads((base/name).read_text())
+            for lang in ("ru","uk","pl"):
+                self.assertEqual({x["day"] for x in data[lang]},set(days))
+                for lesson in data[lang]:
+                    source={**lesson,"content_language":lang,"prompts_language":"en","prompts":["Original English prompt"]}
+                    result=localize_fallback_prompts(source,lang)
+                    self.assertEqual(result["prompts_language"],lang)
+                    self.assertEqual(result["prompts_origin"],"localized_assignment_guidance")
+                    self.assertEqual(len(result["prompts"]),3)
+                    self.assertIn(lesson["title"][:200],result["prompts"][0])
+                    self.assertIn(lesson["assignment"][:1000],result["prompts"][1])
+                    self.assertTrue(all(len(p)<=1500 for p in result["prompts"]))
+                    self.assertEqual(source["prompts"],["Original English prompt"])
+                    self.assertEqual(localize_fallback_prompts(result,lang),result)
+        source={"title":"Test","assignment":"Task","content_language":"en","prompts_language":"en"}
+        self.assertIs(localize_fallback_prompts(source,"ru"),source)
+
     def test_curriculum_language_audit_distinguishes_private_slots(self):
         from launch_readiness import curriculum_language_audit
         inv={"coverage":{lang:{kind:{"count":45} for kind in ("lesson","exam")} for lang in ("en","ru","uk","pl")}}
