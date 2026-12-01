@@ -42,8 +42,20 @@ class SoldersPaymentTests(unittest.TestCase):
             if include_reference:
                 instruction=Instruction(instruction.program_id,instruction.data,
                     list(instruction.accounts)+[AccountMeta(ref,False,False)])
-            msg=Message.new_with_blockhash([instruction],payer.pubkey(),svm.latest_blockhash())
-            signed=VersionedTransaction(msg,[payer])
+            if include_reference:
+                from unsigned_payment import unsigned_sol_transfer
+                from solders.transaction import Transaction
+                unsigned=unsigned_sol_transfer(str(payer.pubkey()),str(recipient),str(ref),1_000_000,str(svm.latest_blockhash()))
+                unsigned=Transaction.from_bytes(bytes(unsigned))
+                self.assertFalse(unsigned.is_signed())
+                self.assertEqual(unsigned.message.header.num_required_signatures,1)
+                unsigned.sign([payer],svm.latest_blockhash())
+                unsigned.verify()
+                signed=VersionedTransaction.from_legacy(unsigned)
+                msg=signed.message
+            else:
+                msg=Message.new_with_blockhash([instruction],payer.pubkey(),svm.latest_blockhash())
+                signed=VersionedTransaction(msg,[payer])
             keys=list(msg.account_keys)
             pre=[svm.get_balance(k) or 0 for k in keys]
             self.assertIsInstance(svm.send_transaction(signed),TransactionMetadata)
@@ -64,3 +76,17 @@ class SoldersPaymentTests(unittest.TestCase):
                 self.assertEqual(result,"verified" if include_reference else "missing_reference")
                 if include_reference:
                     self.assertEqual(match_reason(tx,sig,1_000_001,str(ref),stamp-timedelta(seconds=1),stamp+timedelta(minutes=5)),"wrong_amount")
+
+    def test_unsigned_builder_rejects_bad_inputs(self):
+        from unsigned_payment import unsigned_sol_transfer
+        payer=str(Keypair().pubkey())
+        recipient=str(Pubkey.new_unique())
+        ref=str(Pubkey.new_unique())
+        recent=str(LiteSVM().latest_blockhash())
+        valid=(payer,recipient,ref,1_000_000,recent)
+        for args in ((payer,payer,ref,1,recent),(payer,recipient,recipient,1,recent),
+                     (payer,recipient,str(ID),1,recent),(payer,recipient,ref,0,recent),
+                     (payer,recipient,ref,True,recent),(payer,recipient,ref,2**63,recent),
+                     (payer,recipient,ref,1,"1"*32),(payer,recipient,ref,1,"invalid")):
+            with self.assertRaises(ValueError):unsigned_sol_transfer(*args)
+        self.assertFalse(unsigned_sol_transfer(*valid).is_signed())
