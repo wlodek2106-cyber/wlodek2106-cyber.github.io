@@ -67,3 +67,29 @@ def report(token):
         cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         cur.execute("SET LOCAL statement_timeout='5s'")
         return collect(cur)
+
+def startup_summary(cur):
+    """Aggregate release evidence only: no identities, content, keys or payment data."""
+    from content_vault import inventory
+    from certificate_mail import configured
+    inv=inventory(cur)
+    coverage=inv["coverage"]
+    return {
+        "curriculum":{lang:{kind:coverage[lang][kind]["count"] for kind in ("lesson","exam")} for lang in LANGUAGES},
+        "registration_open":os.getenv("ACADEMY_REGISTRATION_ENABLED")=="true",
+        "checkout_configured":all(os.getenv(k)=="true" for k in ("ACADEMY_CHECKOUT_READY","ACADEMY_PAYMENTS_ENABLED")),
+        "certificate_email_configured":configured(),
+    }
+
+def log_startup_summary():
+    """Diagnostic failures must not stop an otherwise healthy application."""
+    import json
+    from database import transaction
+    try:
+        with transaction() as cur:
+            cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            cur.execute("SET LOCAL statement_timeout='5s'")
+            summary=startup_summary(cur)
+        print("Academy release summary: "+json.dumps(summary,sort_keys=True),flush=True)
+    except Exception as exc:
+        print("Academy release summary unavailable: "+type(exc).__name__,flush=True)
