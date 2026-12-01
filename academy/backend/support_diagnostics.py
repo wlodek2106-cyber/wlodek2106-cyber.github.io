@@ -38,11 +38,13 @@ def collect(cur,sid,preview=False,now=None):
     security=cur.fetchone()
     cur.execute("SELECT count(*) FROM student_passkeys WHERE student_id=%s",(sid,))
     keys=cur.fetchone()[0]
+    cur.execute("SELECT count(*) FROM student_sessions WHERE student_id=%s AND revoked_at IS NULL AND expires_at>now()",(sid,))
+    sessions=cur.fetchone()[0]
     from certificates import delivery_status_for_student
     certificate=delivery_status_for_student(cur,sid)
     return {"certificate":certificate,"learning":learning,"invoice":{"plan":invoice[0],"status":invoice[1]} if invoice else {"plan":None,"status":"none"},
             "payment_support_open":pending_support,"security":{"mfa_enabled":bool(security and security[0]),
-            "recovery_remaining":int(security[1] or 0) if security and security[0] else 0,"passkeys":keys},
+            "recovery_remaining":int(security[1] or 0) if security and security[0] else 0,"passkeys":keys,"active_sessions":sessions},
             "as_of":now.isoformat(),"read_only":True,"chain_verified_now":False}
 
 def report(token):
