@@ -935,6 +935,22 @@ class ProgressTests(unittest.TestCase):
 
     def setUp(self):
         self.t = datetime(2026,11,24,tzinfo=timezone.utc)
+    def test_curriculum_language_audit_distinguishes_private_slots(self):
+        from launch_readiness import curriculum_language_audit
+        inv={"coverage":{lang:{kind:{"count":45} for kind in ("lesson","exam")} for lang in ("en","ru","uk","pl")}}
+        inv["coverage"]["ru"]["exam"]["count"]=1
+        result=curriculum_language_audit(inv)
+        self.assertEqual(result["languages"]["ru"]["missing_private_exams"],44)
+        self.assertEqual(result["languages"]["ru"]["missing_private_lessons"],0)
+        self.assertFalse(result["private_multilingual_complete"])
+        self.assertFalse(result["human_quality_verified"])
+        self.assertTrue(result["legacy_is_not_private"])
+        inv["coverage"]["ru"]["exam"]["count"]=45
+        self.assertTrue(curriculum_language_audit(inv)["private_multilingual_complete"])
+        for bad in (True,-1,46,"45"):
+            inv["coverage"]["ru"]["exam"]["count"]=bad
+            with self.assertRaises(ValueError): curriculum_language_audit(inv)
+
     def test_launch_readiness_is_not_approval(self):
         from launch_readiness import summarize
         from unittest.mock import patch
