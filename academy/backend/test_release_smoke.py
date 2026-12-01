@@ -316,6 +316,23 @@ class ReleaseSmokeTests(unittest.TestCase):
                 create.assert_called_with("synthetic-session","starter","SOL")
             self.assertEqual(create.call_count,5)
 
+    def test_dual_asset_checkout_ui_and_readiness(self):
+        import api,checkout
+        code,_,body=self.request("/dashboard?view=classic")
+        self.assertEqual(code,200)
+        for marker in (b'id="paymentAsset"',b'<option value="SOL" disabled',
+                       b'id="invoiceCountdown"',b'formatAssetAmount',
+                       b'asset==="SOL"?9:6',b'd.assets.includes("SOL")',
+                       b'$("payLink").removeAttribute("href")'):
+            self.assertIn(marker,body)
+        with patch.dict(os.environ,{"ACADEMY_DATABASE_URL":"mock","ACADEMY_CHECKOUT_READY":"true","ACADEMY_PAYMENTS_ENABLED":"true"}),patch.object(api,"ready",return_value=True):
+            code,_,body=self.request("/ready")
+            self.assertEqual(code,200)
+            self.assertEqual(json.loads(body)["assets"],["USDC"])
+            with patch.object(checkout,"sol_issuance_ready",return_value=True):
+                code,_,body=self.request("/ready")
+                self.assertEqual(json.loads(body)["assets"],["USDC","SOL"])
+
     def test_launch_owner_permission_and_passkey_origin(self):
         import api
         import accounts
