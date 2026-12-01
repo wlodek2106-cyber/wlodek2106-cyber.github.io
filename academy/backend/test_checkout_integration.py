@@ -58,6 +58,32 @@ class CheckoutIntegration(unittest.TestCase):
                     summary=report(cur,7)
                     self.assertEqual(len(summary["period"]["series"]),7)
                     self.assertIn("unpaid_reserve_atomic",summary["alltime"])
+                    # Synthetic SOL quote only; the transaction is rolled back, no funds or RPC.
+                    from payment_policy import TREASURY
+                    sol_id=str(uuid.uuid4())
+                    cur.execute("""INSERT INTO payment_invoices
+                        (id,student_id,plan,asset,amount_atomic,reference,recipient,expires_at,
+                         sol_quote_usdc_atomic,sol_quote_rate,sol_quoted_at)
+                        VALUES (%s,%s,'starter','SOL',1890500000,%s,%s,now()+interval '5 minutes',
+                                189050000,100,now())""",(sol_id,student,checkout.reference_key(),TREASURY))
+                    cur.execute("SELECT asset,amount_atomic,received_atomic FROM course_payment_accounting WHERE id=%s",(sol_id,))
+                    self.assertEqual(cur.fetchone(),("SOL",189050000,1890500000))
+                    sol_item=next(i for i in checkout.history(token)["items"] if i["id"]==sol_id)
+                    self.assertEqual(sol_item["asset"],"SOL")
+                    self.assertEqual(sol_item["amount_atomic"],"1890500000")
+                    self.assertEqual(sol_item["usdc_equivalent_atomic"],"189050000")
+                    self.assertEqual(checkout.history(stranger)["items"],[])
+                    from psycopg.errors import CheckViolation
+                    with self.assertRaises(CheckViolation):
+                        with cur.connection.transaction():
+                            cur.execute("UPDATE payment_invoices SET amount_atomic=1 WHERE id=%s",(sol_id,))
+                    with self.assertRaises(CheckViolation):
+                        with cur.connection.transaction():
+                            cur.execute("UPDATE payment_invoices SET expires_at=now()+interval '10 minutes' WHERE id=%s",(sol_id,))
+                    with self.assertRaises(CheckViolation):
+                        with cur.connection.transaction():
+                            cur.execute("UPDATE payment_invoices SET sol_quote_rate=NULL WHERE id=%s",(sol_id,))
+
                 raise Rollback()
         except Rollback:
             pass
