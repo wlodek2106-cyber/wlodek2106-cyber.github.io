@@ -46,6 +46,9 @@ def legacy_questions():
     for bank in read("quiz01_translations.json").values():
         texts.extend(q[0] for q in bank)
     texts.extend(q["question"] for q in read("quiz02.json"))
+    for localized in read("quiz02_30_translations.json").values():
+        for bank in localized.values():
+            texts.extend(q["question"] for q in bank)
     for name in ("quiz03_30.json","vip_lessons.json"):
         for lesson in read(name):
             texts.extend(q["question"] for q in lesson["questions"])
