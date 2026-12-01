@@ -462,7 +462,7 @@ def dispatch(method,path,body,token):
         if os.getenv("ACADEMY_CHECKOUT_READY")!="true" or os.getenv("ACADEMY_PAYMENTS_ENABLED")!="true":
             return 503,{"error":"Checkout not available"}
         from checkout import create_invoice
-        return 201,create_invoice(token,body["plan"])
+        return 201,create_invoice(token,body["plan"],body.get("asset","USDC"))
     if path=="/tutor/ask" and method=="POST":
         from tutor import ask,save_answer
         lang=body.get("lang","en")
