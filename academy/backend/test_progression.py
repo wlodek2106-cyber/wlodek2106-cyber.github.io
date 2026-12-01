@@ -358,6 +358,34 @@ class ProgressTests(unittest.TestCase):
         self.assertFalse(preflight(fetch_reserve,lambda:now)["available"])
 
 
+    def test_ccxt_public_market_lab(self):
+        from ccxt_quote_lab import audit,PAIR
+        from datetime import datetime,timezone
+        from unittest.mock import Mock
+        now=datetime(2026,12,1,tzinfo=timezone.utc)
+        adapters={}
+        for name,value in (("kraken","100"),("bitvavo","100.2")):
+            ex=Mock()
+            ex.id=name
+            ex.market.return_value={"spot":True,"base":"SOL","quote":"USDC","active":True}
+            ex.fetch_trades.return_value=[{"symbol":PAIR,"timestamp":int(now.timestamp()*1000),"id":"fixture","price":value}]
+            adapters[name]=ex
+        check=lambda:audit(adapters.__getitem__,lambda:now)
+        self.assertTrue(check()["available"])
+        for ex in adapters.values():
+            ex.fetch_trades.assert_called_once_with(PAIR,limit=1)
+            ex.create_order.assert_not_called()
+            ex.fetch_balance.assert_not_called()
+        trade=adapters["bitvavo"].fetch_trades.return_value[0]
+        trade["price"]="120"
+        self.assertEqual(check()["reason"],"market_data_inconsistent")
+        trade["price"]="100"
+        trade["timestamp"]-=61000
+        self.assertFalse(check()["available"])
+        trade["timestamp"]=int(now.timestamp()*1000)
+        adapters["bitvavo"].market.return_value["quote"]="USDT"
+        self.assertFalse(check()["available"])
+
     def test_solana_py_canonical_usdc_account_read_only(self):
         from sdk_payment_diagnostics import canonical_usdc_account,usdc_account_status,TOKEN_PROGRAM_ID
         from payment_policy import TREASURY,USDC_MINT
