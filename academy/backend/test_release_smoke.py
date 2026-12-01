@@ -322,12 +322,12 @@ class ReleaseSmokeTests(unittest.TestCase):
         self.assertEqual(code,200)
         for marker in (b'/admin/sol-preflight',b'solDiagnosticPanel',b'invoice_issuance_enabled'):
             self.assertIn(marker,body)
-        with patch.dict(os.environ,{"ACADEMY_DATABASE_URL":"mock"}),patch.object(api,"ready",return_value=True),patch.object(partners,"owner",side_effect=PermissionError("Owner required")),patch.object(sol_market_data,"preflight") as preflight:
+        with patch.dict(os.environ,{"ACADEMY_DATABASE_URL":"mock"}),patch.object(api,"ready",return_value=True),patch.object(partners,"owner",side_effect=PermissionError("Owner required")),patch.object(sol_market_data,"release_diagnostic") as preflight:
             code,_,_=self.request("/admin/sol-preflight","POST",b"{}",{"Content-Type":"application/json"})
             self.assertEqual(code,403)
             preflight.assert_not_called()
         fixture={"available":True,"rate":"100","invoice_issuance_enabled":False}
-        with patch.dict(os.environ,{"ACADEMY_DATABASE_URL":"mock"}),patch.object(api,"ready",return_value=True),patch.object(partners,"owner",return_value=24),patch.object(sol_market_data,"preflight",return_value=fixture):
+        with patch.dict(os.environ,{"ACADEMY_DATABASE_URL":"mock"}),patch.object(api,"ready",return_value=True),patch.object(partners,"owner",return_value=24),patch.object(sol_market_data,"release_diagnostic",return_value=fixture):
             code,_,body=self.request("/admin/sol-preflight","POST",b"{}",{"Content-Type":"application/json","Authorization":"Bearer synthetic-owner"})
             self.assertEqual(code,200)
             self.assertEqual(json.loads(body),fixture)
