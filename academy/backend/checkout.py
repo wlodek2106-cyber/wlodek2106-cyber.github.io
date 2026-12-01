@@ -71,6 +71,7 @@ def active_invoice(token):
         return {"invoice":{"id":str(invoice),"asset":"SOL","url":sol_url(ref,amount),"amount_atomic":amount,
                            "expires_at":expiry.isoformat(),"usdc_equivalent_atomic":usd,"sol_usdc_rate":str(rate)}}
     if asset!="USDC":raise ValueError("Unsupported invoice")
+    if recipient!=TREASURY: raise ValueError("USDC invoice requires support")
     return {"invoice":{"id":str(invoice),"url":payment_url(plan,ref,amount),"amount_atomic":amount,"expires_at":expiry.isoformat()}}
 
 def prices(token):
