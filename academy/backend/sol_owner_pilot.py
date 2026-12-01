@@ -264,3 +264,19 @@ def acknowledge_receipt(token,signature,consent):
     result=status(token)
     print("SOL owner receipt acknowledgement: recorded",flush=True)
     return result
+
+def qr_matrix(url):
+    """Render the complete Solana Pay URI locally, without an external QR service."""
+    import qrcode
+    qr=qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_M,border=4,box_size=1)
+    qr.add_data(url)
+    qr.make(fit=True)
+    return [[int(cell) for cell in line] for line in qr.get_matrix()]
+
+def wallet_qr(token,identifier):
+    """No new invoice, no signature, no funds movement. Active owner invoice only."""
+    data=status(token)
+    p=data.get("pilot")
+    if data.get("receipt_note") or not p or p["id"]!=identifier or p["status"]!="active" or not p.get("url"):
+        raise ValueError("No active owner pilot")
+    return {"matrix":qr_matrix(p["url"]),"expires_at":p["expires_at"]}
