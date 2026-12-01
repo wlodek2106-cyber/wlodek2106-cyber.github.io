@@ -8,11 +8,11 @@ function roleplayPrompt(l,scenario,context){
  if(!Number.isInteger(scenario)||scenario<0||scenario>3||typeof context!=="string"||!context.trim()||context.length>1000)throw Error("Invalid exercise");
  return l[31]+"\n"+l[17]+": "+l[18+scenario]+"\n"+l[22]+": "+context.trim()+"\n"+l[26];
 }
-const $=id=>document.getElementById(id),w=()=>words[$("lang").value];let token=null,data=null,busy=false;
+const $=id=>document.getElementById(id),w=()=>words[$("lang").value];let token=null,data=null,busy=false,ownerSnapshot=null,ownerStatus=null;
 const add=(p,tag,value="")=>{const e=document.createElement(tag);e.textContent=value;p.append(e);return e};
 const tools=[[26,"/dashboard"],[27,"/ai-workspace"],[28,"/free-ai#teamHeading"],[29,"/free-ai#model-hub"],[30,"/free-ai#model-router"],[31,"/free-ai#rag-studio"],[32,"/free-ai#project-context"],[33,"/agency"],[34,"/creator-analytics"],[35,"/production-cost"],[36,"/marketplace"],[37,"/client-portal"],[38,"/design-studio"],[39,"/animation-studio"],[40,"/voice-studio"],[41,"/automation-studio"]];
 function link(p,label,path,params={}){const u=new URL(path,location.origin);u.searchParams.set("lang",$("lang").value);for(const [k,v] of Object.entries(params))u.searchParams.set(k,String(v));const a=add(p,"a",label);a.href=u.pathname+u.search+u.hash;return a}
-async function api(path,body={}){const headers={"Content-Type":"application/json"};if(token)headers.Authorization="Bearer "+token;const r=await fetch(path,{method:"POST",headers,body:JSON.stringify(body),credentials:"omit",cache:"no-store",redirect:"error"});if(!r.ok)throw Error();return r.json()}
+async function api(path,body={},method="POST"){const headers={"Content-Type":"application/json"};if(token)headers.Authorization="Bearer "+token;const r=await fetch(path,{method,headers,...(method==="GET"?{}:{body:JSON.stringify(body)}),credentials:"omit",cache:"no-store",redirect:"error"});if(!r.ok)throw Error();return r.json()}
 async function run(fn){if(busy)return;busy=true;$("status").textContent="";for(const id of ["signIn","refresh","signOut","lang"])$(id).disabled=true;try{await fn()}catch{$("status").textContent=w()[42]}finally{busy=false;for(const id of ["signIn","refresh","signOut","lang"])$(id).disabled=false}}
 function studyPanel(root){
  const l=studyWords[$("lang").value],s=add(root,"section");add(s,"h2",l[0]);add(s,"p",l[1]);add(s,"p",l[20]);
@@ -61,16 +61,37 @@ function acquisitionPanel(root){
  copy.onclick=async()=>{try{await navigator.clipboard.writeText(output.value);note.textContent=l[27]}catch{output.focus();output.select()}};
  for(const [i,path] of [[25,"/free-ai#personal-teacher"],[28,"/production-cost"],[29,"/marketplace"],[30,"/dashboard"]]){const p=add(s,"p");link(p,l[i],path)}
 }
+const ownerWords={
+ en:["Owner Launch Control","Read-only configuration snapshot, not commercial approval.","Public registration","Course checkout","Marketplace payments","Remote AI roles","Local AI","Certificate email","Provider accepted","Pending","Support required","Open support tickets","Urgent incidents","Database integrity","Enabled","Disabled","Device test required","None configured","Passed","Needs review","Refresh failed. Try again.","Updated","External services and real payments have not been independently verified.","Remaining marketplace release checks"],
+ ru:["Центр запуска владельца","Состояние настроек; не является разрешением на коммерческий запуск.","Регистрация","Оплата курсов","Платежи биржи","Облачные AI-роли","Локальный AI","Email сертификатов","Принято почтовым сервисом","В очереди","Требуется поддержка","Открытые обращения","Срочные инциденты","Целостность базы","Включено","Выключено","Нужна проверка устройства","Не настроены","Проверка пройдена","Требуется проверка","Не удалось обновить. Повторите попытку.","Обновлено","Внешние сервисы и реальные платежи не проверены независимо.","Оставшиеся проверки запуска биржи"],
+ uk:["Центр запуску власника","Знімок налаштувань; не є дозволом на комерційний запуск.","Реєстрація","Оплата курсів","Платежі біржі","Хмарні AI-ролі","Локальний AI","Email сертифікатів","Прийнято поштовим сервісом","У черзі","Потрібна підтримка","Відкриті звернення","Термінові інциденти","Цілісність бази","Увімкнено","Вимкнено","Потрібна перевірка пристрою","Не налаштовано","Перевірку пройдено","Потрібна перевірка","Не вдалося оновити. Спробуйте ще раз.","Оновлено","Зовнішні сервіси та реальні платежі не перевірено незалежно.","Решта перевірок запуску біржі"],
+ pl:["Panel uruchomienia właściciela","Stan konfiguracji; nie oznacza zgody na start komercyjny.","Rejestracja","Płatności za kursy","Płatności giełdy","Role AI w chmurze","Lokalne AI","E-mail certyfikatów","Przyjęte przez dostawcę","W kolejce","Wymaga wsparcia","Otwarte zgłoszenia","Pilne incydenty","Integralność bazy","Włączone","Wyłączone","Wymagany test urządzenia","Nie skonfigurowano","Test zaliczony","Wymaga sprawdzenia","Nie udało się odświeżyć. Spróbuj ponownie.","Aktualizacja","Usługi zewnętrzne i rzeczywiste płatności nie zostały niezależnie zweryfikowane.","Pozostałe kontrole przed startem giełdy"]
+};
+function ownerPanel(root){
+ if(!ownerStatus)return;
+ const l=ownerWords[$("lang").value],s=add(root,"section");s.id="ownerLaunchControl";add(s,"h2",l[0]);add(s,"p",l[1]);
+ if(!ownerSnapshot){add(s,"p",l[20]);return}
+ const d=ownerSnapshot,m=d.module_configuration,q=d.certificate_queue;
+ if(!m||!q){add(s,"p",l[20]);return}
+ const box=add(s,"div");box.className="grid";
+ const item=(i,value)=>{const a=add(box,"article");add(a,"h3",l[i]);add(a,"p",String(value))};
+ const flag=v=>l[v?14:15];
+ item(2,flag(m.registration_open));item(3,flag(m.course_checkout_configured));item(4,flag(m.marketplace.enabled));
+ item(5,m.remote_ai_roles.join(", ")||l[17]);item(6,l[16]);item(7,flag(m.certificate_email_configured));
+ item(8,q.provider_accepted);item(9,q.pending);item(10,q.support_required);item(11,d.open_support);item(12,d.urgent_incidents);item(13,l[d.integrity_pass?18:19]);
+ add(s,"h3",l[23]);for(const blocker of m.marketplace.blockers)add(s,"p",blocker.replaceAll("_"," "));
+ add(s,"p",l[22]);add(s,"p",l[21]+": "+new Date(d.as_of).toLocaleString($("lang").value));
+}
 function render(){document.documentElement.lang=$("lang").value;document.querySelectorAll("[data-i]").forEach(e=>e.textContent=w()[Number(e.dataset.i)]);$("tools").replaceChildren();for(const [i,path] of tools){const a=add($("tools"),"article");link(a,w()[i],path)}
  link(add($("tools"),"article"),"AI Support Center"+(data?.support_unread?" · "+data.support_unread:""),"/support");
- const root=$("report");root.replaceChildren();if(!data)return;const l=data.learning,section=add(root,"section");add(section,"h2",w()[8]);add(section,"p",w()[9]+": "+l.completed+"/"+l.total);const p=add(section,"progress");p.max=l.total;p.value=l.completed;p.setAttribute("aria-label",w()[9]);add(section,"p",w()[10]+": "+l.available+"/"+l.total);add(section,"p",l.next===null?w()[12]:w()[11]+": "+l.next);link(section,w()[26],"/dashboard");
+ const root=$("report");root.replaceChildren();if(!data)return;ownerPanel(root);const l=data.learning,section=add(root,"section");add(section,"h2",w()[8]);add(section,"p",w()[9]+": "+l.completed+"/"+l.total);const p=add(section,"progress");p.max=l.total;p.value=l.completed;p.setAttribute("aria-label",w()[9]);add(section,"p",w()[10]+": "+l.available+"/"+l.total);add(section,"p",l.next===null?w()[12]:w()[11]+": "+l.next);link(section,w()[26],"/dashboard");
  studyPanel(root);careerPanel(root);acquisitionPanel(root);
  const ag=add(root,"section");add(ag,"h2",w()[13]+" · "+data.agencies.length);if(!data.agencies.length)add(ag,"p",w()[24]);for(const a of data.agencies){const box=add(ag,"article");add(box,"h3",a.name+" · "+w()[a.owner?22:23]);add(box,"p",w()[14]+": "+a.projects+" · "+w()[15]+": "+a.done+"/"+a.tasks);add(box,"p",w()[16]+": "+a.assigned_open);link(box,w()[21],"/agency",{agency:a.id})}
  const ts=add(root,"section");add(ts,"h2",w()[17]);if(!data.tasks.length)add(ts,"p",w()[20]);for(const t of data.tasks){const box=add(ts,"article");add(box,"h3",t.title);const agency=data.agencies.find(a=>a.id===t.agency);if(agency)add(box,"p",agency.name);if(t.due)add(box,"p",w()[19]+": "+t.due);if(t.blocked)add(box,"p",w()[18]);link(box,w()[21],"/agency",{agency:t.agency})}
  add(root,"p",w()[44]+": "+new Date(data.as_of).toLocaleString($("lang").value));
 }
-async function load(){data=null;render();data=await api("/creator/command");render()}
-function close(){token=null;data=null;$("private").hidden=true;$("loginBox").hidden=false;$("password").value="";$("code").value="";render()}
+async function load(){data=null;ownerSnapshot=null;ownerStatus=null;render();data=await api("/creator/command");try{const access=await api("/admin/network-access",{},"GET");if(access.allowed===true){ownerStatus=true;ownerSnapshot=await api("/admin/launch-control")}}catch{}render()}
+function close(){token=null;data=null;ownerSnapshot=null;ownerStatus=null;$("private").hidden=true;$("loginBox").hidden=false;$("password").value="";$("code").value="";render()}
 async function finishLogin(r){if(typeof r.token!=="string"||!r.token)throw Error();token=r.token;try{await load()}catch(e){try{await api("/logout")}catch{}close();throw e}$("private").hidden=false;$("loginBox").hidden=true}
 $("signIn").onclick=()=>run(async()=>{try{await finishLogin(await api("/login",{email:$("login").value,password:$("password").value,code:$("code").value||null}))}finally{$("password").value="";$("code").value=""}});
 $("signOut").onclick=()=>run(async()=>{try{await api("/logout")}finally{close()}});$("refresh").onclick=()=>run(load);$("lang").onchange=render;const lang=new URLSearchParams(location.search).get("lang");$("lang").value=Object.hasOwn(words,lang)?lang:"en";render();
