@@ -79,6 +79,11 @@ def release_diagnostic():
     result["mainnet_rpc_verified"]=mainnet_ready()
     result["wallet_compatibility_verified"]=False
     result["live_settlement_verified"]=False
+    try:
+        from sol_owner_pilot import release_evidence
+        result["owner_pilot_verified"]=release_evidence()
+    except Exception:
+        result["owner_pilot_verified"]=False
     return result
 
 def log_release_diagnostic():
@@ -89,6 +94,7 @@ def log_release_diagnostic():
               " mainnet_rpc="+("ok" if result["mainnet_rpc_verified"] else "unavailable")+
               " binance="+result.get("source_status",{}).get("binance","unknown")+
               " kraken="+result.get("source_status",{}).get("kraken","unknown")+
+              " owner_pilot="+("verified" if result.get("owner_pilot_verified") is True else "not_verified")+
               " issuance=closed",flush=True)
     except Exception:
         print("SOL preflight: diagnostic unavailable; issuance=closed",flush=True)
