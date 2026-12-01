@@ -29,6 +29,16 @@ class CheckoutIntegration(unittest.TestCase):
                     self.assertEqual(invoice["amount_atomic"],199000000)
                     self.assertTrue(invoice["url"].startswith("solana:"))
                     self.assertEqual(checkout.active_invoice(token)["invoice"],invoice)
+                    # Recovery must never silently reconstruct a URL for a different stored recipient.
+                    from unittest.mock import Mock
+                    from datetime import datetime,timezone
+                    with patch.object(checkout,"transaction") as mocked_transaction:
+                        fake=Mock()
+                        mocked_transaction.return_value.__enter__.return_value=fake
+                        fake.fetchone.return_value=(invoice["id"],"starter","1"*32,199000000,datetime.now(timezone.utc),"USDC",None,None,"1"*32)
+                        with patch.object(checkout,"authenticate",return_value=student):
+                            with self.assertRaisesRegex(ValueError,"USDC invoice requires support"):
+                                checkout.active_invoice(token)
                     # Existing invoices remain recoverable even when new issuance is closed.
                     with patch.dict(os.environ,{"ACADEMY_CHECKOUT_READY":"false"}):
                         self.assertEqual(checkout.active_invoice(token)["invoice"],invoice)
