@@ -226,6 +226,21 @@ class ProgressTests(unittest.TestCase):
         self.assertEqual([x["price_usdc"] for x in rows],[199,499,999,1999])
         coverage["ru"]["exam"]["missing"].append(1)
         self.assertEqual(packages({"coverage":coverage})[0]["private_slots"],239)
+    def test_owner_module_configuration_and_queue(self):
+        from launch_control import module_configuration,certificate_queue
+        from unittest.mock import patch,Mock
+        with patch.dict("os.environ",{"ACADEMY_REGISTRATION_ENABLED":"true","ACADEMY_CHECKOUT_READY":"true","ACADEMY_PAYMENTS_ENABLED":"false","ACADEMY_ALLOW_BILLED_API":"false","ACADEMY_EMAIL_ENABLED":"false","ACADEMY_RESEND_API_KEY":"synthetic-secret"}):
+            result=module_configuration()
+            self.assertTrue(result["registration_open"])
+            self.assertFalse(result["course_checkout_configured"])
+            self.assertFalse(result["marketplace"]["enabled"])
+            self.assertEqual(result["remote_ai_roles"],[])
+            self.assertFalse(result["certificate_email_configured"])
+            self.assertFalse(result["external_services_verified"])
+            self.assertNotIn("synthetic-secret",str(result))
+        cur=Mock()
+        cur.fetchone.return_value=(2,3,4)
+        self.assertEqual(certificate_queue(cur),{"provider_accepted":2,"pending":3,"support_required":4,"delivery_verified":False})
     def test_recovery_checklist_validation(self):
         from recovery_assistant import validate,CHECKS
         good={k:True for k in CHECKS}
@@ -244,6 +259,9 @@ class ProgressTests(unittest.TestCase):
         now=[0]
         m=Metrics(lambda:now[0])
         self.assertEqual(group("/login?token=private"),"account")
+        self.assertEqual(group("/signup?lang=ru"),"account")
+        self.assertEqual(group("/tutor/ask"),"learning")
+        self.assertEqual(group("/adaptive/plan"),"learning")
         self.assertEqual(group("/support/thread"),"support")
         self.assertEqual(group("/unknown/private"),"other")
         self.assertEqual(group("http://[invalid"),"other")
