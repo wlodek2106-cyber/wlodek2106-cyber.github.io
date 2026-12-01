@@ -15,6 +15,7 @@ def issue_completed(cur,eid):
         FROM enrollments e JOIN students s ON s.id=e.student_id
         JOIN lesson_progress p ON p.enrollment_id=e.id
         WHERE e.id=%s AND e.paid_at IS NOT NULL AND p.score>=80
+        AND p.lesson BETWEEN 1 AND CASE WHEN e.plan IN ('vip','elite') THEN 45 ELSE 30 END
         GROUP BY s.first_name,s.last_name,e.plan""",(eid,))
     row=cur.fetchone()
     if not row or row[3]!=core_program(row[4])["lessons"] or not row[0] or not row[1]:
@@ -26,6 +27,26 @@ def issue_completed(cur,eid):
     cur.execute("SELECT verification_code,issued_at,recipient_name FROM certificates WHERE enrollment_id=%s",(eid,))
     code,issued,recipient=cur.fetchone()
     return {"code":code,"issued_at":issued.isoformat(),"recipient_name":recipient,**core_program(row[4])}
+
+def delivery_status(token):
+    """Report only the authenticated student's certificate and provider acceptance."""
+    from certificate_mail import configured
+    student=authenticate(token)
+    if student is None: raise PermissionError("Authentication required")
+    with transaction() as cur:
+        cur.execute("""SELECT c.enrollment_id,o.sent_at,o.attempts,
+            o.created_at>now()-interval '23 hours'
+            FROM enrollments e JOIN certificates c ON c.enrollment_id=e.id
+            LEFT JOIN certificate_email_outbox o ON o.enrollment_id=c.enrollment_id
+            WHERE e.student_id=%s AND e.paid_at IS NOT NULL""",(student,))
+        row=cur.fetchone()
+    if not row:
+        return {"certificate_ready":False,"email_status":"not_issued"}
+    _,sent,attempts,within_window=row
+    status=("provider_accepted" if sent else "not_configured" if not configured() else
+            "support_required" if attempts is None or attempts>=5 or not within_window else "pending")
+    return {"certificate_ready":True,"email_status":status,"attempts":attempts or 0,
+            "accepted_at":sent.isoformat() if sent else None}
 
 def issue_certificate(token):
     student=authenticate(token)
