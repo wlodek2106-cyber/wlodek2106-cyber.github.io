@@ -289,6 +289,49 @@ class ProgressTests(unittest.TestCase):
         with self.assertRaises(ValueError): assign(cur,1,"invalid","high")
         with self.assertRaises(ValueError): summary(cur,365)
         cur.execute.assert_not_called()
+    def test_native_sol_quote_and_transaction_primitives(self):
+        from native_sol import quote_lamports,payment_url,matches,ALPHABET,SYSTEM
+        from payment_policy import TREASURY
+        from datetime import datetime,timezone,timedelta
+        from copy import deepcopy
+        now=datetime(2026,12,1,tzinfo=timezone.utc)
+        quotes=[("source_a","100",now),("source_b","100",now)]
+        q=quote_lamports("starter",False,quotes,now)
+        self.assertEqual(q["amount_atomic"],1990000000)
+        self.assertEqual(quote_lamports("starter",True,quotes,now)["amount_atomic"],1890500000)
+        for bad in ([("a","100",now),("a","100",now)],
+                    [("a","100",now),("b","105",now)],
+                    [("a","100",now),("b","100",now-timedelta(seconds=61))],
+                    [("a","NaN",now),("b","100",now)]):
+            with self.assertRaises(ValueError):quote_lamports("starter",False,bad,now)
+        def enc(raw):
+            n=int.from_bytes(raw,"big");out=""
+            while n:
+                n,i=divmod(n,58);out=ALPHABET[i]+out
+            return "1"*(len(raw)-len(raw.lstrip(bytes([0]))))+out
+        payer,ref=enc(bytes([7])*32),enc(bytes([8])*32)
+        sig=enc(bytes([9])*64);amount=q["amount_atomic"]
+        url=payment_url(ref,amount)
+        self.assertIn("amount=1.99",url)
+        self.assertNotIn("spl-token",url)
+        tx={"blockTime":int(now.timestamp()),"meta":{"err":None,
+            "preBalances":[amount+5000,10,1,1],"postBalances":[0,amount+10,1,1]},
+            "transaction":{"signatures":[sig],"message":{"accountKeys":[payer,TREASURY,SYSTEM,ref],
+            "header":{"numRequiredSignatures":1,"numReadonlySignedAccounts":0,"numReadonlyUnsignedAccounts":2},
+            "instructions":[{"programIdIndex":2,"accounts":[0,1,3],
+            "data":enc((2).to_bytes(4,"little")+amount.to_bytes(8,"little"))}]}}}
+        check=lambda t:matches(t,sig,amount,ref,now-timedelta(seconds=1),now+timedelta(minutes=5))
+        self.assertTrue(check(tx))
+        for field in ("reference","amount","balance","expiry","error","signature"):
+            bad=deepcopy(tx)
+            if field=="reference":bad["transaction"]["message"]["instructions"][0]["accounts"]=[0,1,2]
+            if field=="amount":bad["transaction"]["message"]["instructions"][0]["data"]=enc((2).to_bytes(4,"little")+(amount-1).to_bytes(8,"little"))
+            if field=="balance":bad["meta"]["postBalances"][1]-=1
+            if field=="expiry":bad["blockTime"]+=301
+            if field=="error":bad["meta"]["err"]="failed"
+            if field=="signature":bad["transaction"]["signatures"][0]=enc(bytes([10])*64)
+            self.assertFalse(check(bad),field)
+
     def test_support_learning_diagnostics(self):
         from support_diagnostics import learning_state
         from datetime import datetime,timezone,timedelta
