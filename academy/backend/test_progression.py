@@ -935,6 +935,45 @@ class ProgressTests(unittest.TestCase):
 
     def setUp(self):
         self.t = datetime(2026,11,24,tzinfo=timezone.utc)
+    def test_localized_practice_all_fallback_days(self):
+        import json
+        from pathlib import Path
+        from localized_practice import localize_fallback_prompts
+        base=Path(__file__).parent
+        for name,days in (("lessons07_15_translations.json",range(7,16)),("lessons16_30_translations.json",range(16,31)),("vip_translations.json",range(31,46))):
+            data=json.loads((base/name).read_text())
+            for lang in ("ru","uk","pl"):
+                self.assertEqual({x["day"] for x in data[lang]},set(days))
+                for lesson in data[lang]:
+                    source={**lesson,"content_language":lang,"prompts_language":"en","prompts":["Original English prompt"]}
+                    result=localize_fallback_prompts(source,lang)
+                    self.assertEqual(result["prompts_language"],lang)
+                    self.assertEqual(result["prompts_origin"],"localized_assignment_guidance")
+                    self.assertEqual(len(result["prompts"]),3)
+                    self.assertIn(lesson["title"][:200],result["prompts"][0])
+                    self.assertIn(lesson["assignment"][:1000],result["prompts"][1])
+                    self.assertTrue(all(len(p)<=1500 for p in result["prompts"]))
+                    self.assertEqual(source["prompts"],["Original English prompt"])
+                    self.assertEqual(localize_fallback_prompts(result,lang),result)
+        source={"title":"Test","assignment":"Task","content_language":"en","prompts_language":"en"}
+        self.assertIs(localize_fallback_prompts(source,"ru"),source)
+
+    def test_curriculum_language_audit_distinguishes_private_slots(self):
+        from launch_readiness import curriculum_language_audit
+        inv={"coverage":{lang:{kind:{"count":45} for kind in ("lesson","exam")} for lang in ("en","ru","uk","pl")}}
+        inv["coverage"]["ru"]["exam"]["count"]=1
+        result=curriculum_language_audit(inv)
+        self.assertEqual(result["languages"]["ru"]["missing_private_exams"],44)
+        self.assertEqual(result["languages"]["ru"]["missing_private_lessons"],0)
+        self.assertFalse(result["private_multilingual_complete"])
+        self.assertFalse(result["human_quality_verified"])
+        self.assertTrue(result["legacy_is_not_private"])
+        inv["coverage"]["ru"]["exam"]["count"]=45
+        self.assertTrue(curriculum_language_audit(inv)["private_multilingual_complete"])
+        for bad in (True,-1,46,"45"):
+            inv["coverage"]["ru"]["exam"]["count"]=bad
+            with self.assertRaises(ValueError): curriculum_language_audit(inv)
+
     def test_launch_readiness_is_not_approval(self):
         from launch_readiness import summarize
         from unittest.mock import patch

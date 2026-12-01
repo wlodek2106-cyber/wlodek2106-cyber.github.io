@@ -265,6 +265,35 @@ function learningDesign(){
 function enhance(name,run){
  try{run()}catch(error){console.warn("Academy presentation module:",name,error?.name||"Error")}
 }
+
+const examImportWords={en:["Private exam import","Owner only. Review questions and answers before importing. Files stay local until validation; validation sends them to your Academy server.","Select private JSON bundle","Validate bundle","Import missing slots","No file selected","Valid slots","Saved","Already exists","Import stopped. Check the inventory before retrying.","Invalid bundle or validation failed.","Import only missing slots? Existing exams will not be overwritten.","Language labels and structure do not certify translation quality."],ru:["Импорт закрытых экзаменов","Только владелец. Проверь вопросы и ответы перед импортом. Файл остаётся локально до проверки; проверка передаёт его содержимое серверу академии.","Выбрать закрытый JSON","Проверить комплект","Импортировать отсутствующие наборы","Файл не выбран","Проверено наборов","Сохранено","Уже существует","Импорт остановлен. Проверь каталог перед повтором.","Некорректный комплект или ошибка проверки.","Импортировать только отсутствующие наборы? Существующие экзамены не будут перезаписаны.","Метки языков и проверка структуры не подтверждают качество перевода."],uk:["Імпорт закритих іспитів","Лише власник. Перевір питання та відповіді перед імпортом. Файл локальний до перевірки; перевірка передає вміст серверу академії.","Обрати закритий JSON","Перевірити комплект","Імпортувати відсутні набори","Файл не обрано","Перевірено наборів","Збережено","Вже існує","Імпорт зупинено. Перевір каталог перед повтором.","Некоректний комплект або помилка перевірки.","Імпортувати лише відсутні набори? Наявні іспити не буде перезаписано.","Мітки мов і перевірка структури не підтверджують якість перекладу."],pl:["Import prywatnych egzaminów","Tylko właściciel. Sprawdź pytania i odpowiedzi przed importem. Plik lokalny do walidacji; walidacja wysyła treść na serwer akademii.","Wybierz prywatny JSON","Sprawdź pakiet","Importuj brakujące zestawy","Nie wybrano pliku","Sprawdzone zestawy","Zapisano","Już istnieje","Import zatrzymany. Sprawdź katalog przed ponowieniem.","Nieprawidłowy pakiet lub błąd walidacji.","Importować tylko brakujące zestawy? Istniejące egzaminy nie zostaną nadpisane.","Etykiety językowe i struktura nie potwierdzają jakości tłumaczenia."]};
+function parsePrivateExamBundle(data){
+ if(!data||Object.keys(data).sort().join(",")!=="kind,slots,version"||data.version!==1||data.kind!=="zer0life_private_exam_bundle"||!Array.isArray(data.slots)||data.slots.length<1||data.slots.length>20)throw Error("Invalid bundle");
+ const seen=new Set();
+ return data.slots.map(x=>{
+  if(!x||Object.keys(x).sort().join(",")!=="content,day,kind,lang"||x.kind!=="exam"||!Number.isInteger(x.day)||x.day<1||x.day>45||!["en","ru","uk","pl"].includes(x.lang)||!Array.isArray(x.content)||x.content.length<10||x.content.length>40)throw Error("Invalid slot");
+  const key=x.day+":"+x.lang;if(seen.has(key))throw Error("Duplicate slot");seen.add(key);
+  const payload={kind:"exam",day:x.day,lang:x.lang,content:x.content,create_only:true};
+  if(new TextEncoder().encode(JSON.stringify(payload)).length>16000)throw Error("Slot too large");
+  return payload;
+ });
+}
+function privateExamImportDesign(){
+ const panel=$("panel"),extra=$("extra"),button=$("contentAdmin");if(!panel||!extra||!button)return;
+ const root=el("details","zPrivateExamImport"),title=el("summary"),intro=el("p"),label=el("label"),labelText=el("span"),file=el("input"),validate=el("button","zAction"),save=el("button","zAction primary"),status=el("p"),note=el("p");
+ root.id="zPrivateExamImport";file.type="file";file.accept=".json,application/json";validate.type=save.type="button";status.setAttribute("role","status");label.append(labelText,file);root.append(title,intro,label,validate,save,status,note);extra.before(root);
+ const w=()=>examImportWords[locale()]||examImportWords.en;
+ const allowed=()=>!panel.hidden&&!extra.hidden&&!button.hidden&&!button.disabled&&button.getAttribute("aria-current")==="page";
+ let slots=[],verified=false,busy=false,epoch=0;
+ function clear(){epoch++;slots=[];verified=busy=false;file.value="";status.textContent="";root.open=false}
+ function sync(){const ok=allowed(),t=w();if(!ok&&(!root.hidden||slots.length||busy))clear();root.hidden=!ok;title.textContent=t[0];intro.textContent=t[1];labelText.textContent=t[2];validate.textContent=t[3];save.textContent=t[4];note.textContent=t[12];file.disabled=!ok||busy;validate.disabled=!ok||busy||!slots.length;save.disabled=!ok||busy||!verified}
+ file.onchange=async()=>{if(!allowed()||busy)return;const id=++epoch;slots=[];verified=false;const f=file.files?.[0];if(!f){sync();return}busy=true;sync();try{if(f.size>320000)throw Error();const v=parsePrivateExamBundle(JSON.parse(await f.text()));if(id===epoch&&allowed()){slots=v;status.textContent=v.map(x=>x.day+" / "+x.lang+" ("+x.content.length+")").join(" · ")}}catch{if(id===epoch)status.textContent=w()[10]}finally{if(id===epoch){busy=false;sync()}}};
+ validate.onclick=async()=>{if(!allowed()||busy||!slots.length||typeof api!=="function")return;const id=++epoch;busy=true;verified=false;sync();try{for(const x of slots){if(id!==epoch||!allowed())return;const result=await api("/admin/content/validate",{kind:x.kind,day:x.day,lang:x.lang,content:x.content});if(result?.valid!==true)throw Error()}if(id===epoch&&allowed()){verified=true;status.textContent=w()[6]+": "+slots.length}}catch{if(id===epoch)status.textContent=w()[10]}finally{if(id===epoch){busy=false;sync()}}};
+ save.onclick=async()=>{if(!allowed()||busy||!verified||!confirm(w()[11]))return;const id=++epoch;busy=true;verified=false;sync();let added=0,skipped=0;try{for(const x of slots){if(id!==epoch||!allowed())return;const result=await api("/admin/content",x);if(result?.saved===true)added++;else if(result?.skipped===true)skipped++;else throw Error();if(id===epoch)status.textContent=w()[7]+": "+added+" · "+w()[8]+": "+skipped}if(id===epoch){slots=[];file.value=""}}catch{if(id===epoch)status.textContent=w()[9]+" · "+w()[7]+": "+added+" · "+w()[8]+": "+skipped}finally{if(id===epoch){busy=false;sync()}}};
+ const observer=new MutationObserver(sync);observer.observe(panel,{attributes:true,attributeFilter:["hidden"]});observer.observe(extra,{attributes:true,attributeFilter:["hidden"]});observer.observe(button,{attributes:true,attributeFilter:["hidden","disabled","aria-current"]});window.addEventListener("pagehide",()=>{clear();sync()});privateExamImportRefresh=sync;sync();
+}
+let privateExamImportRefresh=null;
+
 function dashboard(){
  const overview=$("workspaceOverview"),panel=$("panel");
  enhance("auth",()=>{authDesign();});
@@ -281,6 +310,7 @@ function dashboard(){
    enhance("production",()=>{productionDesign();});
    enhance("social",()=>{socialDesign();});
    enhance("administration",()=>{administrationDesign();});
+   enhance("private-exam-import",privateExamImportDesign);
    enhance("compact",()=>{compactOverview();});
    enhance("onboarding",()=>{onboardingDesign();});
    enhance("teacher-center",()=>{teacherCenterDesign();});
@@ -1285,7 +1315,7 @@ function creatorEvidenceDesign(){
  let pending=false;const schedule=()=>{if(!pending){pending=true;queueMicrotask(()=>{pending=false;sync()})}};
  new MutationObserver(schedule).observe(panel,{attributes:true,attributeFilter:["hidden"]});new MutationObserver(schedule).observe(nav,{subtree:true,attributes:true,attributeFilter:["disabled","hidden"]});window.addEventListener("pagehide",reset);window.addEventListener("pageshow",schedule);creatorEvidenceRefresh=schedule;sync();
 }
-function update(){for(const [n,i] of localized)n.textContent=w()[i];for(const [a,p] of links)a.href=url(p);courseRelabel?.();bottomRefresh?.();authRelabel?.();profileRefresh?.();learningRefresh?.();businessRefresh?.();productionRefresh?.();socialRefresh?.();adminRefresh?.();compactRefresh?.();onboardingRefresh?.();teacherCenterRefresh?.();mentorRefresh?.();careerCenterRefresh?.();creatorEvidenceRefresh?.();businessStudioRefresh?.();commandDockRefresh?.();workforceRefresh?.();factoryRefresh?.();motion()}
+function update(){for(const [n,i] of localized)n.textContent=w()[i];for(const [a,p] of links)a.href=url(p);courseRelabel?.();bottomRefresh?.();authRelabel?.();profileRefresh?.();learningRefresh?.();businessRefresh?.();productionRefresh?.();socialRefresh?.();adminRefresh?.();compactRefresh?.();onboardingRefresh?.();teacherCenterRefresh?.();mentorRefresh?.();careerCenterRefresh?.();creatorEvidenceRefresh?.();businessStudioRefresh?.();commandDockRefresh?.();workforceRefresh?.();factoryRefresh?.();privateExamImportRefresh?.();motion()}
 document.body.classList.add("zAurora");if($("workspaceOverview"))dashboard();else{moduleHeader();moduleDesign();businessDesign();if(location.pathname==="/free-ai"&&$("title")&&$("intro")){const h=document.querySelector("main>header"),n=hero(false);if(h)h.after(n);else document.querySelector("main")?.prepend(n)}productionDesign()}
 lang?.addEventListener("change",update);reduced.addEventListener?.("change",motion);document.addEventListener("visibilitychange",motion);update();
 })();

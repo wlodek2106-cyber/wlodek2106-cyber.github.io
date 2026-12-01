@@ -5,6 +5,7 @@ from database import ready
 from lesson01 import public_lesson
 from vip_creator_labs import supplement as _vip_supplement
 from creator_2027 import TRACKS, enrich
+from localized_practice import localize_fallback_prompts
 
 def vip_creator_supplement(lesson,day,lang):
     return enrich(_vip_supplement(lesson,day,lang),day,lang)
@@ -542,7 +543,9 @@ def dispatch(method,path,body,token):
         else:
             banks=json.loads(Path(__file__).with_name("quiz03_30.json").read_text())
             bank=next(item["questions"] for item in banks if item["day"]==day)
-        return 200,start_exam(token,day,bank)
+        attempt=start_exam(token,day,bank)
+        exam_language=body.get("lang","en") if day==1 and localized else "en"
+        return 200,{**attempt,"content_language":exam_language}
     if path=="/exams/submit" and method=="POST":
         from exams import submit_exam
         return 200,submit_exam(token,body["day"],body["attempt_id"],body["answers"])
@@ -568,14 +571,14 @@ def dispatch(method,path,body,token):
             localized=json.loads(Path(__file__).with_name("vip_translations.json").read_text())
             if lang in localized:
                 lesson.update(next(x for x in localized[lang] if x["day"]==day))
-            return 200,vip_creator_supplement({**{k:v for k,v in lesson.items() if k!="questions"},"content_language":lang if lang in localized else "en","prompts_language":"en"},day,lang)
+            return 200,localize_fallback_prompts(vip_creator_supplement({**{k:v for k,v in lesson.items() if k!="questions"},"content_language":lang if lang in localized else "en","prompts_language":"en"},day,lang),lang)
         filename="lessons02_06.json" if day<=6 else "lessons07_30.json"
         lessons=json.loads(Path(__file__).with_name(filename).read_text())
         lesson=next(item for item in lessons if item["day"]==day)
         if day<=30 and lang in ("ru","uk","pl"):
             translations=json.loads(Path(__file__).with_name("lessons02_06_translations.json" if day<=6 else "lessons07_15_translations.json" if day<=15 else "lessons16_30_translations.json").read_text())
             lesson.update(next(item for item in translations[lang] if item["day"]==day))
-            return 200,{**{k:v for k,v in lesson.items() if k!="questions"},"content_language":lang,"prompts_language":lang if day<=6 else "en"}
+            return 200,localize_fallback_prompts({**{k:v for k,v in lesson.items() if k!="questions"},"content_language":lang,"prompts_language":lang if day<=6 else "en"},lang)
         return 200,{**{k:v for k,v in lesson.items() if k!="questions"},"content_language":"en"}
     return 404,{"error":"Not found"}
 # HTTP adapter must validate request bodies, enforce rate limits and handle errors.
