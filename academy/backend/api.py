@@ -17,7 +17,9 @@ def dispatch(method,path,body,token):
         database_ok=ready()
         payments=database_ok and os.getenv("ACADEMY_CHECKOUT_READY")=="true" and os.getenv("ACADEMY_PAYMENTS_ENABLED")=="true"
         from marketplace_release import enabled as marketplace_enabled
-        return 200,{"database":database_ok,"payments":payments,"assets":["USDC"] if payments else [],
+        from checkout import sol_issuance_ready
+        assets=(["USDC","SOL"] if sol_issuance_ready() else ["USDC"]) if payments else []
+        return 200,{"database":database_ok,"payments":payments,"assets":assets,
                     "course_checkout_configured":payments,
                     "marketplace_payments":database_ok and marketplace_enabled(),
                     "settlement_live_tested":False,"commercial_approved":False}
