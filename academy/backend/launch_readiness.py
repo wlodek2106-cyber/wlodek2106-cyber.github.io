@@ -25,7 +25,8 @@ def curriculum_language_audit(inventory):
         "languages":rows,
         "private_multilingual_complete":all(x["private_language_complete"] for x in rows.values()),
         "legacy_exam_language_coverage":{"en":45,"ru":1,"uk":1,"pl":1},
-        "legacy_prompt_language_coverage":{"en":45,"ru":6,"uk":6,"pl":6},
+        "legacy_original_prompt_language_coverage":{"en":45,"ru":6,"uk":6,"pl":6},
+        "fallback_localized_practice_guidance":{"en":45,"ru":45,"uk":45,"pl":45},
         "legacy_is_not_private":True,
         "human_quality_verified":False,
     }
