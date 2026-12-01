@@ -438,6 +438,9 @@ def dispatch(method,path,body,token):
     if path=="/admin/sol-pilot/discover" and method=="POST":
         from sol_owner_pilot import discover
         return 200,discover(token)
+    if path=="/admin/sol-pilot/acknowledge" and method=="POST":
+        from sol_owner_pilot import acknowledge_receipt
+        return 200,acknowledge_receipt(token,body.get("signature"),body.get("consent"))
     if path=="/admin/sol-pilot/receipt" and method=="POST":
         from sol_owner_pilot import receipt,PilotMismatch
         try:return 200,receipt(token,body.get("signature"))
