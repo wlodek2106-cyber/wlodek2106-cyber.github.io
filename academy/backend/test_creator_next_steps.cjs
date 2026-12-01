@@ -295,3 +295,43 @@ test("private exam import rejects duplicate slots and invalid metadata",()=>{
 test("private exam import enforces UTF-8 request size",()=>{
  const x=examFixture();x.slots[0].content[0].question="я".repeat(9000);assert.throws(()=>privateImport.parse(x));
 });
+
+test("private exam import rejects malformed question content",()=>{
+ for(const patch of [{id:"invalid id"},{question:" "},{question:"x".repeat(1001)},{options:["A","a","B"]},{options:["A","B"]},{options:["A","B","C","D","E","F","G"]},{correct:"not an option"},{question:"x\u0000y"},{unexpected:true}]){
+  const x=examFixture();Object.assign(x.slots[0].content[0],patch);assert.throws(()=>privateImport.parse(x));
+ }
+ const x=examFixture();x.slots[0].content[1].id=x.slots[0].content[0].id;assert.throws(()=>privateImport.parse(x));
+ const y=examFixture();y.slots[0].content[1].question="Synthetic fixture 0!";assert.throws(()=>privateImport.parse(y));
+});
+test("private exam import enforces payload limit for individually valid questions",()=>{
+ const x=examFixture();x.slots[0].content.forEach((q,i)=>q.question="я".repeat(900)+i);
+ assert.throws(()=>privateImport.parse(x),/Slot too large/);
+});
+const dashboardSource=fs.readFileSync(path.join(__dirname,"dashboard.html"),"utf8");
+const languageStart=dashboardSource.indexOf("function examLanguageNotice(");
+const languageEnd=dashboardSource.indexOf("async function startExam(",languageStart);
+const examEnd=dashboardSource.indexOf('$("contentAdmin").onclick=',languageEnd);
+assert.ok(languageStart>=0&&languageEnd>languageStart&&examEnd>languageEnd);
+const examCode=dashboardSource.slice(languageStart,examEnd);
+const languageNotice=vm.runInNewContext(examCode+"\nexamLanguageNotice");
+test("exam language notice uses server language and warns on fallback",()=>{
+ assert.equal(languageNotice("ru","ru"),"Язык экзамена: Русский");
+ assert.equal(languageNotice("ru","en"),"Перевод недоступен. Язык этой попытки: English");
+ assert.equal(languageNotice("uk","pl"),"Переклад недоступний. Мова цієї спроби: Polski");
+ assert.equal(languageNotice("pl","en"),"Tłumaczenie niedostępne. Język tej próby: English");
+ assert.equal(languageNotice("en",null),"Exam language not confirmed.");
+ assert.equal(languageNotice("en","constructor"),"Exam language not confirmed.");
+});
+test("exam render exposes actual language and drops stale sessions",async()=>{
+ const node=tag=>({tag,children:[],append(...items){this.children.push(...items)},setAttribute(k,v){this[k]=v},replaceChildren(...items){this.children=items}});
+ const lang={value:"ru"},lesson=node("lesson"),status=node("status");
+ const ctx={token:"session",document:{createElement:node,createTextNode:x=>x},$:(id)=>({lang,lesson,status})[id],word:()=> "Submit",api:async()=>({content_language:"en",attempt_id:"test",questions:[{id:"q1",question:"Sample",options:["A","B","C"]}]})};
+ const start=vm.runInNewContext(examCode+"\nstartExam",ctx);
+ await start(2);
+ assert.equal(lesson.children[0].lang,"en");
+ assert.equal(lesson.children[0].children[0].lang,"ru");
+ assert.match(lesson.children[0].children[0].textContent,/English/);
+ lesson.replaceChildren();
+ ctx.api=async()=>{ctx.token="changed";return {content_language:"en",questions:[]}};
+ await start(2);assert.equal(lesson.children.length,0);
+});
