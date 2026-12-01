@@ -1322,6 +1322,18 @@ class ProgressTests(unittest.TestCase):
         source={"title":"Test","assignment":"Task","content_language":"en","prompts_language":"en"}
         self.assertIs(localize_fallback_prompts(source,"ru"),source)
 
+    def test_startup_release_summary_is_aggregate_only(self):
+        from launch_control import startup_summary,LANGUAGES
+        from unittest.mock import Mock,patch
+        inventory={"coverage":{lang:{"lesson":{"count":12},"exam":{"count":7}} for lang in LANGUAGES},"items":[{"content":"private fixture"}]}
+        with patch("content_vault.inventory",return_value=inventory),patch("certificate_mail.configured",return_value=False),patch.dict("os.environ",{"ACADEMY_REGISTRATION_ENABLED":"true","ACADEMY_CHECKOUT_READY":"true","ACADEMY_PAYMENTS_ENABLED":"false"}):
+            result=startup_summary(Mock())
+        self.assertEqual(result["curriculum"]["ru"],{"lesson":12,"exam":7})
+        self.assertTrue(result["registration_open"])
+        self.assertFalse(result["checkout_configured"])
+        self.assertFalse(result["certificate_email_configured"])
+        self.assertNotIn("private fixture",str(result))
+
     def test_curriculum_language_audit_distinguishes_private_slots(self):
         from launch_readiness import curriculum_language_audit
         inv={"coverage":{lang:{kind:{"count":45} for kind in ("lesson","exam")} for lang in ("en","ru","uk","pl")}}
