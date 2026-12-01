@@ -290,7 +290,7 @@ class ProgressTests(unittest.TestCase):
         with self.assertRaises(ValueError): summary(cur,365)
         cur.execute.assert_not_called()
     def test_sol_market_data_preflight(self):
-        from sol_market_data import preflight,BINANCE,KRAKEN,COINBASE
+        from sol_market_data import preflight,BINANCE,KRAKEN,COINBASE,BITVAVO
         from datetime import datetime,timezone,timedelta
         from copy import deepcopy
         now=datetime(2026,12,1,tzinfo=timezone.utc)
@@ -310,7 +310,7 @@ class ProgressTests(unittest.TestCase):
             if scenario=="missing":del broken[KRAKEN]
             result=check(broken)
             self.assertFalse(result["available"],scenario)
-            if scenario=="stale":self.assertEqual(result["source_status"],{"binance":"stale","kraken":"ok","coinbase":"invalid_response"})
+            if scenario=="stale":self.assertEqual(result["source_status"],{"binance":"stale","kraken":"ok","coinbase":"invalid_response","bitvavo":"invalid_response"})
             if scenario=="mismatch":self.assertEqual(result["reason"],"market_data_inconsistent")
             if scenario in ("wrong_pair","missing"):self.assertEqual(result["source_status"]["kraken"],"invalid_response")
         from urllib.error import HTTPError
@@ -318,7 +318,7 @@ class ProgressTests(unittest.TestCase):
             if url==BINANCE:raise HTTPError(url,429,"rate limit",None,None)
             return data[url]
         result=preflight(fetch_one,lambda:now)
-        self.assertEqual(result["source_status"],{"binance":"rate_limited","kraken":"ok","coinbase":"invalid_response"})
+        self.assertEqual(result["source_status"],{"binance":"rate_limited","kraken":"ok","coinbase":"invalid_response","bitvavo":"invalid_response"})
         self.assertFalse(result["available"])
         # A stale Kraken quote can be replaced only with a fresh independent market.
         reserve=deepcopy(data)
@@ -340,6 +340,23 @@ class ProgressTests(unittest.TestCase):
         result=check(disagree)
         self.assertEqual(result["reason"],"market_data_inconsistent")
         self.assertEqual(result["source_status"]["coinbase"],"standby")
+        self.assertEqual(result["source_status"]["bitvavo"],"standby")
+        # A second reserve succeeds only with another fresh, consistent venue.
+        from urllib.error import HTTPError
+        reserve2=deepcopy(data)
+        reserve2[BITVAVO]=[{"id":"trade-fixture","timestamp":int(now.timestamp()*1000),"price":"100.10"}]
+        def fetch_reserve(url):
+            if url==BINANCE:raise HTTPError(url,403,"Forbidden",None,None)
+            if url==COINBASE:raise HTTPError(url,503,"Unavailable",None,None)
+            return reserve2[url]
+        result=preflight(fetch_reserve,lambda:now)
+        self.assertTrue(result["available"])
+        self.assertEqual([x["name"] for x in result["sources"]],["kraken","bitvavo"])
+        self.assertEqual(result["source_status"]["binance"],"access_denied")
+        self.assertEqual(result["source_status"]["coinbase"],"http_503")
+        reserve2[BITVAVO][0]["timestamp"]-=61000
+        self.assertFalse(preflight(fetch_reserve,lambda:now)["available"])
+
 
     def test_sol_release_diagnostic_separates_market_and_network(self):
         from sol_market_data import release_diagnostic,log_release_diagnostic
@@ -354,7 +371,7 @@ class ProgressTests(unittest.TestCase):
             self.assertFalse(result["live_settlement_verified"])
         with patch("sol_market_data.release_diagnostic",return_value={"available":False,"mainnet_rpc_verified":True}),patch("builtins.print") as log:
             log_release_diagnostic()
-            log.assert_called_once_with("SOL preflight: market_data=unavailable mainnet_rpc=ok binance=unknown kraken=unknown coinbase=unknown owner_pilot=not_verified issuance=closed",flush=True)
+            log.assert_called_once_with("SOL preflight: market_data=unavailable mainnet_rpc=ok binance=unknown kraken=unknown coinbase=unknown bitvavo=unknown owner_pilot=not_verified issuance=closed",flush=True)
 
     def test_supplied_sol_transfer_audit_read_only(self):
         from sol_owner_pilot import audit_configured_transfer
