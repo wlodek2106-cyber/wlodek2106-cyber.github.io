@@ -2,7 +2,8 @@
 from datetime import datetime,timezone
 from accounts import authenticate
 from database import transaction
-from learning import student_progress
+from learning import owner_preview
+from support_diagnostics import learning_state
 
 def agency_snapshot(cur,sid):
     cur.execute("""SELECT a.id,a.name,a.owner_id=m.student_id,
@@ -22,21 +23,36 @@ def agency_snapshot(cur,sid):
     tasks=[{"id":i,"agency":a,"title":t,"status":s,"due":d.isoformat() if d else None,"blocked":b} for i,a,t,s,d,b in cur.fetchall()]
     return {"agencies":agencies,"tasks":tasks}
 
+def learning_snapshot(cur,sid,preview,now):
+    cur.execute("SELECT id,plan,paid_at FROM enrollments WHERE student_id=%s",(sid,))
+    row=cur.fetchone()
+    eid,plan,paid=row if row else (None,None,None)
+    passed={}
+    if eid is not None:
+        cur.execute("SELECT lesson,passed_at FROM lesson_progress WHERE enrollment_id=%s",(eid,))
+        passed=dict(cur.fetchall())
+    state=learning_state(plan,paid,passed,preview,now)
+    # Keep existing API fields; distinguish a locked next lesson from graduation.
+    return {"completed":state["completed"],"total":state["total"],"available":state["unlocked"],
+            "next":state["next"] if state["reason"]=="available" else None,
+            "next_unfinished":state["next"],"reason":state["reason"],"earliest":state["earliest"],
+            "plan":state["plan"],"access":preview or paid is not None,
+            "trial":not preview and paid is None,"owner_preview":preview}
+
 def report(token):
     sid=authenticate(token)
     if sid is None: raise PermissionError("Authentication required")
-    progress=student_progress(token)
-    lessons=progress["lessons"]
+    preview=owner_preview(sid)
+    now=datetime.now(timezone.utc)
     with transaction() as cur:
         cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        learning=learning_snapshot(cur,sid,preview,now)
+        from certificates import delivery_status_for_student
+        certificate=delivery_status_for_student(cur,sid)
         data=agency_snapshot(cur,sid)
         from support_center import counters
         data["support_unread"]=counters(cur,sid)["unread"]
         from notifications import count as notification_count
         data["marketplace_unread"]=notification_count(cur,sid)["unread"]
-    return {"private":True,"as_of":datetime.now(timezone.utc).isoformat(),
-        "learning":{"completed":sum(x["completed"] for x in lessons),"total":len(lessons),
-        "available":sum(x["unlocked"] for x in lessons),
-        "next":next((x["day"] for x in lessons if x["unlocked"] and not x["completed"]),None),
-        "access":progress["access"],"trial":progress["trial"],"owner_preview":progress["owner_preview"]},
-        **data}
+    return {"private":True,"as_of":now.isoformat(),
+        "learning":learning,"certificate":certificate,**data}
