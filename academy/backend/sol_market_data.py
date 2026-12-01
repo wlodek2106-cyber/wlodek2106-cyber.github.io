@@ -56,7 +56,26 @@ def preflight(fetch=read_json,clock=lambda:datetime.now(timezone.utc)):
             "sources":[{"name":n,"rate":p,"trade_at":t.isoformat()} for n,p,t in quotes],
             "invoice_issuance_enabled":False}
 
+def release_diagnostic():
+    """Bounded, read-only checks from the deployment environment."""
+    from native_sol import mainnet_ready
+    result=preflight()
+    result["mainnet_rpc_verified"]=mainnet_ready()
+    result["wallet_compatibility_verified"]=False
+    result["live_settlement_verified"]=False
+    return result
+
+def log_release_diagnostic():
+    # Report booleans only. Never log the RPC URL, credentials or payment details.
+    try:
+        result=release_diagnostic()
+        print("SOL preflight: market_data="+("ok" if result["available"] else "unavailable")+
+              " mainnet_rpc="+("ok" if result["mainnet_rpc_verified"] else "unavailable")+
+              " issuance=closed",flush=True)
+    except Exception:
+        print("SOL preflight: diagnostic unavailable; issuance=closed",flush=True)
+
 def owner_preflight(token):
     from partners import owner
     owner(token)
-    return preflight()
+    return release_diagnostic()
