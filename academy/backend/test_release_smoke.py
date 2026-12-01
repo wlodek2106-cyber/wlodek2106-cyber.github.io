@@ -316,6 +316,24 @@ class ReleaseSmokeTests(unittest.TestCase):
                 create.assert_called_with("synthetic-session","starter","SOL")
             self.assertEqual(create.call_count,5)
 
+    def test_owner_sol_pilot_http_contract(self):
+        import api,sol_owner_pilot as pilot
+        headers={"Content-Type":"application/json","Authorization":"Bearer synthetic-owner"}
+        with patch.dict(os.environ,{"ACADEMY_DATABASE_URL":"mock"}),patch.object(api,"ready",return_value=True),patch.object(pilot,"owner",side_effect=PermissionError("Owner only")),patch.object(pilot,"mainnet_ready") as rpc:
+            for method,route,body in (("GET","/admin/sol-pilot",None),("POST","/admin/sol-pilot/create",b'{"consent":true}'),("POST","/admin/sol-pilot/confirm",b'{}')):
+                code,_,_=self.request(route,method,body,headers)
+                self.assertEqual(code,403)
+            rpc.assert_not_called()
+        with patch.dict(os.environ,{"ACADEMY_DATABASE_URL":"mock"}),patch.object(api,"ready",return_value=True),patch.object(pilot,"owner",return_value=24),patch.object(pilot,"mainnet_ready") as rpc:
+            for body in (b'{}',b'{"consent":false}',b'{"consent":"true"}'):
+                code,_,_=self.request("/admin/sol-pilot/create","POST",body,headers)
+                self.assertEqual(code,400)
+            rpc.assert_not_called()
+        code,_,body=self.request("/command-center.js")
+        self.assertEqual(code,200)
+        for marker in (b'/admin/sol-pilot/create',b'/admin/sol-pilot/confirm',b'consent:true',b'0.001 SOL'):
+            self.assertIn(marker,body)
+
     def test_owner_sol_diagnostic_contract(self):
         import api,partners,sol_market_data
         code,_,body=self.request("/command-center.js")
