@@ -105,6 +105,8 @@ function solPilotPanel(root){
  const input=add(out,"input");input.placeholder=l[5];input.setAttribute("aria-label",l[5]);input.maxLength=88;
  const check=add(out,"button",l[6]);check.onclick=async()=>{check.disabled=true;try{show(await api("/admin/sol-pilot/confirm",{id:p.id,signature:input.value.trim()}))}catch(e){if(out.isConnected)add(out,"p",l[11])}finally{check.disabled=false}};
  };
+ const auto=add(s,"button",({en:"Find existing transfer automatically",ru:"Найти уже отправленный перевод",uk:"Знайти вже надісланий переказ",pl:"Znajdź wysłany przelew"})[$("lang").value]);
+ auto.onclick=async()=>{auto.disabled=true;try{const d=await api("/admin/sol-pilot/discover",{});show(d);if(d.discovery==="not_verified"&&out.isConnected)add(out,"p",({en:"No matching finalized transfer found. Do not send again.",ru:"Подходящий финализированный перевод пока не найден. Не отправляйте повторно.",uk:"Відповідний фіналізований переказ поки не знайдено. Не надсилайте повторно.",pl:"Nie znaleziono pasującego sfinalizowanego przelewu. Nie wysyłaj ponownie."})[$("lang").value])}catch(e){if(out.isConnected)add(out,"p",l[11])}finally{auto.disabled=false}};
  const run=async(create)=>{start.disabled=restore.disabled=true;try{show(create?await api("/admin/sol-pilot/create",{consent:true}):await api("/admin/sol-pilot",{},"GET"))}catch(e){if(out.isConnected){out.replaceChildren();add(out,"p",l[11])}}finally{start.disabled=restore.disabled=false}};
  start.onclick=()=>{if(confirm(l[12]))run(true)};restore.onclick=()=>run(false);
 }
