@@ -580,6 +580,10 @@ class LaunchIntegration(unittest.TestCase):
                 from support_diagnostics import collect as support_diagnosis,report as diagnosis_report
                 own_diag=support_diagnosis(cur,buyer_id)
                 other_diag=support_diagnosis(cur,partner_id)
+                self.assertTrue(own_diag["certificate"]["certificate_ready"])
+                self.assertFalse(other_diag["certificate"]["certificate_ready"])
+                self.assertNotIn("recipient_name",own_diag["certificate"])
+                self.assertNotIn("code",own_diag["certificate"])
                 self.assertEqual(own_diag["learning"]["access"],"paid")
                 self.assertEqual(other_diag["learning"]["access"],"trial")
                 self.assertEqual(own_diag["invoice"]["status"],"paid")
