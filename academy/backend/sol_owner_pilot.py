@@ -1,0 +1,82 @@
+"""Owner-controlled 0.001 SOL compatibility test. No signing, custody or enrollment."""
+from datetime import datetime,timezone,timedelta
+from uuid import uuid4,UUID
+from urllib.parse import urlencode
+from database import transaction
+from partners import owner
+from checkout import reference_key
+from native_sol import verify_sol,mainnet_ready,decode58
+from payment_policy import TREASURY
+
+AMOUNT=1000000
+def payload(row,now):
+    if not row:return {"pilot":None}
+    identifier,reference,recipient,created,expiry,signature,verified=row
+    status="verified" if verified else "active" if now<expiry else "expired"
+    out={"id":str(identifier),"amount_atomic":AMOUNT,"asset":"SOL","recipient":recipient,
+         "status":status,"created_at":created.isoformat(),"expires_at":expiry.isoformat(),
+         "signature":signature,"verified_at":verified.isoformat() if verified else None}
+    if status=="active" and recipient==TREASURY:
+        out["url"]="solana:"+recipient+"?"+urlencode({"amount":"0.001","reference":reference,
+                   "label":"Zer0Life Academy owner test","message":"Real SOL test; no course purchase"})
+    return {"pilot":out}
+
+def latest(cur,sid):
+    cur.execute("""SELECT id,reference,recipient,created_at,expires_at,signature,verified_at
+        FROM sol_owner_pilot WHERE owner_id=%s ORDER BY created_at DESC LIMIT 1""",(sid,))
+    return cur.fetchone()
+
+def status(token):
+    sid=owner(token)
+    with transaction() as cur:return payload(latest(cur,sid),datetime.now(timezone.utc))
+
+def create(token,consent):
+    sid=owner(token)
+    if consent is not True:raise ValueError("Explicit real payment test consent required")
+    if not mainnet_ready():raise RuntimeError("Mainnet RPC unavailable")
+    with transaction() as cur:
+        cur.execute("SELECT id FROM students WHERE id=%s FOR UPDATE",(sid,))
+        if not cur.fetchone():raise PermissionError("Owner unavailable")
+        now=datetime.now(timezone.utc)
+        row=latest(cur,sid)
+        if row:
+            if row[6] or now<row[4]:return payload(row,now)
+            if now<row[3]+timedelta(days=1):raise ValueError("One test invoice per 24 hours")
+        identifier=str(uuid4());ref=reference_key()
+        cur.execute("""INSERT INTO sol_owner_pilot(id,owner_id,reference,recipient,amount_atomic,created_at,expires_at)
+            VALUES (%s,%s,%s,%s,%s,%s,%s)
+            RETURNING id,reference,recipient,created_at,expires_at,signature,verified_at""",
+            (identifier,sid,ref,TREASURY,AMOUNT,now,now+timedelta(minutes=5)))
+        return payload(cur.fetchone(),now)
+
+def confirm(token,identifier,signature):
+    sid=owner(token)
+    try:identifier=str(UUID(identifier))
+    except (ValueError,TypeError,AttributeError):raise ValueError("Invalid pilot")
+    if len(decode58(signature))!=64:raise ValueError("Invalid signature")
+    with transaction() as cur:
+        cur.execute("""SELECT id,reference,recipient,created_at,expires_at,signature,verified_at
+            FROM sol_owner_pilot WHERE owner_id=%s AND id=%s""",(sid,identifier))
+        row=cur.fetchone()
+    if not row:raise PermissionError("Pilot unavailable")
+    if row[5]:
+        if row[5]!=signature:raise ValueError("Pilot already verified")
+        return payload(row,datetime.now(timezone.utc))
+    if row[2]!=TREASURY or not verify_sol(signature,AMOUNT,row[1],row[3],row[4]):
+        raise ValueError("Test transfer not verified")
+    with transaction() as cur:
+        cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",("academy:payment:"+signature,))
+        cur.execute("""SELECT id,reference,recipient,created_at,expires_at,signature,verified_at
+            FROM sol_owner_pilot WHERE owner_id=%s AND id=%s FOR UPDATE""",(sid,identifier))
+        current=cur.fetchone()
+        if not current:raise PermissionError("Pilot unavailable")
+        if current[5]:
+            if current[5]!=signature:raise ValueError("Pilot already verified")
+            return payload(current,datetime.now(timezone.utc))
+        cur.execute("""SELECT 1 FROM payment_invoices WHERE signature=%s
+            UNION ALL SELECT 1 FROM academy_job_payments WHERE signature=%s
+            UNION ALL SELECT 1 FROM sol_owner_pilot WHERE signature=%s LIMIT 1""",(signature,signature,signature))
+        if cur.fetchone():raise ValueError("Signature already used")
+        cur.execute("""UPDATE sol_owner_pilot SET signature=%s,verified_at=now() WHERE id=%s
+            RETURNING id,reference,recipient,created_at,expires_at,signature,verified_at""",(signature,identifier))
+        return payload(cur.fetchone(),datetime.now(timezone.utc))
