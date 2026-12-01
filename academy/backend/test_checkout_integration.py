@@ -105,7 +105,7 @@ class CheckoutIntegration(unittest.TestCase):
                     with patch.object(pilot,"owner",side_effect=PermissionError("Owner only")),patch.object(pilot,"mainnet_ready") as rpc:
                         with self.assertRaises(PermissionError):pilot.create(stranger,True)
                         rpc.assert_not_called()
-                    with patch.object(pilot,"owner",return_value=student),patch.object(pilot,"transaction",shared),patch.object(pilot,"mainnet_ready",return_value=True),patch.object(pilot,"inspect_sol",return_value="verified") as verify:
+                    with patch.object(pilot,"owner",return_value=student),patch.object(pilot,"transaction",shared),patch.object(pilot,"mainnet_ready",return_value=True),patch.object(pilot,"inspect_sol",side_effect=["outside_invoice_window","verified"]) as verify:
                         with self.assertRaises(ValueError):pilot.create(token,False)
                         before=report(cur,7)["alltime"]["gross_atomic"]
                         test=pilot.create(token,True)["pilot"]
@@ -123,9 +123,12 @@ class CheckoutIntegration(unittest.TestCase):
                         with patch.dict(os.environ,{"ACADEMY_ADMIN_ENABLED":"false"}):
                             self.assertFalse(pilot.release_evidence())
                         self.assertEqual(done["status"],"verified")
+                        self.assertTrue(done["verified_late"])
                         self.assertNotIn("url",done)
                         self.assertEqual(pilot.confirm(token,test["id"],sig)["pilot"],done)
-                        verify.assert_called_once()
+                        self.assertEqual(verify.call_count,2)
+                        from datetime import timedelta
+                        self.assertEqual(verify.call_args_list[1].args[4]-verify.call_args_list[0].args[4],timedelta(hours=24))
                         self.assertEqual(report(cur,7)["alltime"]["gross_atomic"],before)
                         self.assertEqual(pilot.create(token,True)["pilot"]["status"],"verified")
                         self.assertEqual(len(checkout.history(token)["items"]),2)
