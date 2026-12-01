@@ -35,12 +35,12 @@ def directory_query(cur,body):
     sql="""WITH eligible AS (
       SELECT i.student_id AS buyer,a.student_id AS partner,i.id AS invoice,
         COALESCE(p.amount_atomic,i.amount_atomic*30/100) AS commission,COALESCE(p.status,'available') AS state
-      FROM payment_invoices i JOIN enrollments e ON e.student_id=i.student_id
+      FROM course_payment_accounting i JOIN enrollments e ON e.student_id=i.student_id
         AND e.payment_signature=i.signature AND e.paid_at IS NOT NULL
       JOIN referrals r ON r.student_id=i.student_id
       JOIN influencer_partners a ON a.student_id=r.referrer_id AND a.status='approved'
       LEFT JOIN influencer_payouts p ON p.invoice_id=i.id
-      WHERE i.asset='USDC' AND i.paid_at IS NOT NULL AND r.created_at>=a.approved_at AND i.paid_at>=a.approved_at
+      WHERE i.paid_at IS NOT NULL AND r.created_at>=a.approved_at AND i.paid_at>=a.approved_at
     ), partner_totals AS (
       SELECT partner,count(*) AS sales,
         COALESCE(sum(commission) FILTER(WHERE state='available'),0) AS available,
@@ -63,7 +63,7 @@ def directory_query(cur,body):
       COALESCE(j.assigned,0),COALESCE(j.completed,0),COALESCE(j.external_quote,0),COALESCE(j.verified,0),COALESCE(j.unsettled,0),
       COALESCE(pt.sales,0),COALESCE(pt.available,0),COALESCE(pt.pending,0),COALESCE(pt.approved,0),COALESCE(pt.rejected,0),COALESCE(pt.paid,0)
       FROM students s LEFT JOIN enrollments e ON e.student_id=s.id
-      LEFT JOIN payment_invoices i ON i.student_id=s.id AND i.signature=e.payment_signature AND i.asset='USDC' AND i.paid_at IS NOT NULL AND e.paid_at IS NOT NULL
+      LEFT JOIN course_payment_accounting i ON i.student_id=s.id AND i.signature=e.payment_signature AND i.paid_at IS NOT NULL AND e.paid_at IS NOT NULL
       LEFT JOIN referrals r ON r.student_id=s.id LEFT JOIN students u ON u.id=r.referrer_id
       LEFT JOIN eligible ec ON ec.buyer=s.id AND ec.invoice=i.id
       LEFT JOIN influencer_partners ap ON ap.student_id=s.id LEFT JOIN marketplace_services m ON m.student_id=s.id
@@ -105,7 +105,7 @@ def directory_detail_query(cur,body):
           p.id,p.amount_atomic,p.status,p.payout_signature,p.paid_at
           FROM influencer_partners a JOIN referrals r ON r.referrer_id=a.student_id
           JOIN students b ON b.id=r.student_id
-          JOIN payment_invoices i ON i.student_id=b.id AND i.asset='USDC' AND i.paid_at IS NOT NULL
+          JOIN course_payment_accounting i ON i.student_id=b.id AND i.paid_at IS NOT NULL
           JOIN enrollments e ON e.student_id=b.id AND e.payment_signature=i.signature AND e.paid_at IS NOT NULL
           LEFT JOIN influencer_payouts p ON p.invoice_id=i.id
           WHERE a.student_id=%s AND a.status='approved' AND r.created_at>=a.approved_at
