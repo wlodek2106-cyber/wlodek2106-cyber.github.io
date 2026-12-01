@@ -67,6 +67,22 @@ const ownerWords={
  uk:["Центр запуску власника","Знімок налаштувань; не є дозволом на комерційний запуск.","Реєстрація","Оплата курсів","Платежі біржі","Хмарні AI-ролі","Локальний AI","Email сертифікатів","Прийнято поштовим сервісом","У черзі","Потрібна підтримка","Відкриті звернення","Термінові інциденти","Цілісність бази","Увімкнено","Вимкнено","Потрібна перевірка пристрою","Не налаштовано","Перевірку пройдено","Потрібна перевірка","Не вдалося оновити. Спробуйте ще раз.","Оновлено","Зовнішні сервіси та реальні платежі не перевірено незалежно.","Решта перевірок запуску біржі"],
  pl:["Panel uruchomienia właściciela","Stan konfiguracji; nie oznacza zgody na start komercyjny.","Rejestracja","Płatności za kursy","Płatności giełdy","Role AI w chmurze","Lokalne AI","E-mail certyfikatów","Przyjęte przez dostawcę","W kolejce","Wymaga wsparcia","Otwarte zgłoszenia","Pilne incydenty","Integralność bazy","Włączone","Wyłączone","Wymagany test urządzenia","Nie skonfigurowano","Test zaliczony","Wymaga sprawdzenia","Nie udało się odświeżyć. Spróbuj ponownie.","Aktualizacja","Usługi zewnętrzne i rzeczywiste płatności nie zostały niezależnie zweryfikowane.","Pozostałe kontrole przed startem giełdy"]
 };
+const solDiagnosticWords={
+ en:["SOL payment readiness","Check live market data","Checking…","Both price sources agree","Market data unavailable or inconsistent","SOL/USDC rate","Observed at","Invoice issuance","Closed","Open","No payment is created by this check."],
+ ru:["Готовность платежей SOL","Проверить реальные котировки","Проверка…","Два источника котировок согласованы","Котировки недоступны или расходятся","Курс SOL/USDC","Время проверки","Создание счетов","Закрыто","Открыто","Проверка не создаёт платежей."],
+ uk:["Готовність платежів SOL","Перевірити реальні котирування","Перевірка…","Два джерела котирувань узгоджені","Котирування недоступні або різняться","Курс SOL/USDC","Час перевірки","Створення рахунків","Закрито","Відкрито","Перевірка не створює платежів."],
+ pl:["Gotowość płatności SOL","Sprawdź aktualne notowania","Sprawdzanie…","Dwa źródła notowań są zgodne","Notowania niedostępne lub rozbieżne","Kurs SOL/USDC","Czas sprawdzenia","Tworzenie rachunków","Zamknięte","Otwarte","Sprawdzenie nie tworzy płatności."]};
+function solDiagnosticPanel(root){
+ const l=solDiagnosticWords[$("lang").value]||solDiagnosticWords.en, s=add(root,"article");
+ add(s,"h3",l[0]);add(s,"p",l[10]);
+ const button=add(s,"button",l[1]),output=add(s,"div");button.type="button";output.setAttribute("role","status");
+ button.onclick=async()=>{button.disabled=true;output.replaceChildren();add(output,"p",l[2]);try{
+ const d=await api("/admin/sol-preflight",{});if(!output.isConnected)return;output.replaceChildren();
+ add(output,"p",d.available===true?l[3]:l[4]);
+ if(d.available===true){add(output,"p",l[5]+": "+String(d.rate));add(output,"p",l[6]+": "+new Date(d.observed_at).toLocaleString($("lang").value));for(const q of d.sources||[])add(output,"p",q.name+" · "+q.rate+" · "+new Date(q.trade_at).toLocaleString($("lang").value))}
+ add(output,"p",l[7]+": "+l[d.invoice_issuance_enabled===true?9:8])
+ }catch(e){if(output.isConnected){output.replaceChildren();add(output,"p",l[4])}}finally{button.disabled=false}};
+}
 function ownerPanel(root){
  if(!ownerStatus)return;
  const l=ownerWords[$("lang").value],s=add(root,"section");s.id="ownerLaunchControl";add(s,"h2",l[0]);add(s,"p",l[1]);
@@ -80,6 +96,7 @@ function ownerPanel(root){
  item(5,m.remote_ai_roles.join(", ")||l[17]);item(6,l[16]);item(7,flag(m.certificate_email_configured));
  item(8,q.provider_accepted);item(9,q.pending);item(10,q.support_required);item(11,d.open_support);item(12,d.urgent_incidents);item(13,l[d.integrity_pass?18:19]);
  add(s,"h3",l[23]);for(const blocker of m.marketplace.blockers)add(s,"p",blocker.replaceAll("_"," "));
+ solDiagnosticPanel(s);
  add(s,"p",l[22]);add(s,"p",l[21]+": "+new Date(d.as_of).toLocaleString($("lang").value));
 }
 function render(){document.documentElement.lang=$("lang").value;document.querySelectorAll("[data-i]").forEach(e=>e.textContent=w()[Number(e.dataset.i)]);$("tools").replaceChildren();for(const [i,path] of tools){const a=add($("tools"),"article");link(a,w()[i],path)}
