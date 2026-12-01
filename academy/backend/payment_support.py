@@ -5,6 +5,7 @@ from database import transaction
 from partners import owner
 from payment_policy import TREASURY
 from solana_verify import verify_usdc
+from native_sol import verify_sol
 
 def validate(invoice,signature):
     try: invoice=str(uuid.UUID(invoice))
@@ -54,13 +55,13 @@ def check(token,ticket):
     admin=owner(token)
     if type(ticket) is not int or ticket<1 or ticket>9223372036854775807: raise ValueError("Invalid ticket")
     with transaction() as cur:
-        cur.execute("""SELECT t.signature,i.amount_atomic,i.reference,i.created_at,i.expires_at,i.asset,i.recipient
+        cur.execute("""SELECT t.signature,i.amount_atomic,i.reference,i.created_at,i.expires_at,i.asset,i.recipient,i.sol_quote_usdc_atomic
           FROM payment_support t JOIN payment_invoices i ON i.id=t.invoice_id WHERE t.id=%s""",(ticket,))
         row=cur.fetchone()
     if not row: raise ValueError("Ticket unavailable")
-    sig,amount,ref,created,expiry,asset,recipient=row
+    sig,amount,ref,created,expiry,asset,recipient,usd=row
     # Exact existing invoice verifier, not a claim that a non-matching transfer did not occur.
-    verified=asset=="USDC" and recipient==TREASURY and verify_usdc(sig,amount,ref,created,expiry)
+    verified=recipient==TREASURY and ((asset=="USDC" and verify_usdc(sig,amount,ref,created,expiry)) or (asset=="SOL" and usd is not None and verify_sol(sig,amount,ref,created,expiry)))
     state="matched" if verified else "not_matched"
     with transaction() as cur:
         cur.execute("UPDATE payment_support SET verification=%s,checked_at=now(),checked_by=%s WHERE id=%s",(state,admin,ticket))
