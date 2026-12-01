@@ -100,6 +100,30 @@ class CheckoutIntegration(unittest.TestCase):
                     self.assertEqual(checkout.history(token)["items"][0]["status"],"paid")
                     cur.execute("SELECT plan,paid_at IS NOT NULL FROM enrollments WHERE student_id=%s",(student,))
                     self.assertEqual(cur.fetchone(),("starter",True))
+                    # Isolated owner pilot; all mutations rolled back and RPC mocked.
+                    import sol_owner_pilot as pilot
+                    with patch.object(pilot,"owner",side_effect=PermissionError("Owner only")),patch.object(pilot,"mainnet_ready") as rpc:
+                        with self.assertRaises(PermissionError):pilot.create(stranger,True)
+                        rpc.assert_not_called()
+                    with patch.object(pilot,"owner",return_value=student),patch.object(pilot,"transaction",shared),patch.object(pilot,"mainnet_ready",return_value=True),patch.object(pilot,"verify_sol",return_value=True) as verify:
+                        with self.assertRaises(ValueError):pilot.create(token,False)
+                        before=report(cur,7)["alltime"]["gross_atomic"]
+                        test=pilot.create(token,True)["pilot"]
+                        self.assertEqual(test["amount_atomic"],1000000)
+                        self.assertIn("amount=0.001",test["url"])
+                        self.assertEqual(pilot.create(token,True)["pilot"]["id"],test["id"])
+                        sig="1"*64
+                        with patch.object(pilot,"verify_sol",return_value=False):
+                            with self.assertRaises(ValueError):pilot.confirm(token,test["id"],sig)
+                        done=pilot.confirm(token,test["id"],sig)["pilot"]
+                        self.assertEqual(done["status"],"verified")
+                        self.assertNotIn("url",done)
+                        self.assertEqual(pilot.confirm(token,test["id"],sig)["pilot"],done)
+                        verify.assert_called_once()
+                        self.assertEqual(report(cur,7)["alltime"]["gross_atomic"],before)
+                        self.assertEqual(pilot.create(token,True)["pilot"]["status"],"verified")
+                        self.assertEqual(len(checkout.history(token)["items"]),2)
+
 
                 raise Rollback()
         except Rollback:
