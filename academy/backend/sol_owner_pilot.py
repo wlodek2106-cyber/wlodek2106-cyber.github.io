@@ -5,10 +5,14 @@ from urllib.parse import urlencode
 from database import transaction
 from partners import owner
 from checkout import reference_key
-from native_sol import verify_sol,mainnet_ready,decode58,rpc_call
+from native_sol import inspect_sol,mainnet_ready,decode58,rpc_call
 from payment_policy import TREASURY
 
 AMOUNT=1000000
+class PilotMismatch(ValueError):
+    def __init__(self,code):
+        self.code=code
+        super().__init__(code)
 def payload(row,now):
     if not row:return {"pilot":None}
     identifier,reference,recipient,created,expiry,signature,verified=row
@@ -53,7 +57,9 @@ def confirm(token,identifier,signature):
     sid=owner(token)
     try:identifier=str(UUID(identifier))
     except (ValueError,TypeError,AttributeError):raise ValueError("Invalid pilot")
-    if len(decode58(signature))!=64:raise ValueError("Invalid signature")
+    try:valid=len(decode58(signature))==64
+    except (ValueError,TypeError):valid=False
+    if not valid:raise PilotMismatch("invalid_signature")
     with transaction() as cur:
         cur.execute("""SELECT id,reference,recipient,created_at,expires_at,signature,verified_at
             FROM sol_owner_pilot WHERE owner_id=%s AND id=%s""",(sid,identifier))
@@ -62,8 +68,11 @@ def confirm(token,identifier,signature):
     if row[5]:
         if row[5]!=signature:raise ValueError("Pilot already verified")
         return payload(row,datetime.now(timezone.utc))
-    if row[2]!=TREASURY or not verify_sol(signature,AMOUNT,row[1],row[3],row[4]):
-        raise ValueError("Test transfer not verified")
+    if row[2]!=TREASURY:raise PilotMismatch("wrong_recipient")
+    reason=inspect_sol(signature,AMOUNT,row[1],row[3],row[4])
+    if reason!="verified":
+        print("SOL pilot verification: "+reason,flush=True)
+        raise PilotMismatch(reason)
     with transaction() as cur:
         cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",("academy:payment:"+signature,))
         cur.execute("""SELECT id,reference,recipient,created_at,expires_at,signature,verified_at
@@ -79,7 +88,9 @@ def confirm(token,identifier,signature):
         if cur.fetchone():raise ValueError("Signature already used")
         cur.execute("""UPDATE sol_owner_pilot SET signature=%s,verified_at=now() WHERE id=%s
             RETURNING id,reference,recipient,created_at,expires_at,signature,verified_at""",(signature,identifier))
-        return payload(cur.fetchone(),datetime.now(timezone.utc))
+        result=payload(cur.fetchone(),datetime.now(timezone.utc))
+        print("SOL pilot verification: verified",flush=True)
+        return result
 
 def release_evidence():
     """Only boolean evidence, scoped to current configured owners and treasury."""
