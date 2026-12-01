@@ -336,6 +336,23 @@ class ProgressTests(unittest.TestCase):
             log_release_diagnostic()
             log.assert_called_once_with("SOL preflight: market_data=unavailable mainnet_rpc=ok binance=unknown kraken=unknown owner_pilot=not_verified issuance=closed",flush=True)
 
+    def test_supplied_sol_transfer_audit_read_only(self):
+        from sol_owner_pilot import audit_configured_transfer
+        from unittest.mock import patch,MagicMock
+        now=datetime.now(timezone.utc)
+        cur=MagicMock()
+        cur.fetchall.return_value=[("fixture-reference",now,now+timedelta(minutes=5))]
+        with patch.dict("os.environ",{"ACADEMY_SOL_PILOT_AUDIT_SIGNATURE":"1"*64,"ACADEMY_PARTNER_ADMIN_IDS":"24"}),patch("sol_owner_pilot.mainnet_ready",return_value=True),patch("sol_owner_pilot.rpc_call",return_value={"fixture":True}) as rpc,patch("sol_owner_pilot.transaction") as db,patch("native_sol.match_reason",return_value="missing_reference"),patch("builtins.print") as log:
+            db.return_value.__enter__.return_value=cur
+            audit_configured_transfer()
+            self.assertEqual(rpc.call_args.args[0],"getTransaction")
+            self.assertTrue(cur.execute.call_args.args[0].strip().startswith("SELECT"))
+            self.assertEqual(cur.execute.call_count,1)
+            log.assert_called_once_with("SOL supplied transfer audit: missing_reference",flush=True)
+        with patch.dict("os.environ",{"ACADEMY_SOL_PILOT_AUDIT_SIGNATURE":""}),patch("sol_owner_pilot.rpc_call") as rpc:
+            audit_configured_transfer()
+            rpc.assert_not_called()
+
     def test_native_sol_mainnet_only(self):
         from native_sol import verify_sol,mainnet_ready,MAINNET_GENESIS
         from unittest.mock import patch
