@@ -157,6 +157,21 @@ def audit_configured_transfer():
             print("SOL supplied transfer audit: no_owner_pilot",flush=True);return
         reasons=[pilot_match_reason(tx,sig,ref,created,expiry) for ref,created,expiry in rows]
         print("SOL supplied transfer audit: "+("verified" if "verified" in reasons else ",".join(sorted(set(reasons)))),flush=True)
+        # Separate factual receipt from the invoice-reference match.
+        try:
+            meta=tx["meta"];message=tx["transaction"]["message"]
+            loaded=meta.get("loadedAddresses") or {}
+            keys=message["accountKeys"]+loaded.get("writable",[])+loaded.get("readonly",[])
+            recipient_index=keys.index(TREASURY)
+            received=meta["postBalances"][recipient_index]-meta["preBalances"][recipient_index]
+            receipt_ok=(meta["err"] is None and tx["transaction"]["signatures"][0]==sig and received==AMOUNT)
+            stamp=tx["blockTime"]
+            timing="before" if all(stamp<int(created.timestamp()) for _,created,_ in rows) else "after" if all(stamp>int(expiry.timestamp()) for _,_,expiry in rows) else "mixed_or_within"
+            print("SOL supplied transfer details: receipt="+("exact" if receipt_ok else "not_exact")+
+                  " reference="+("present" if any(ref in keys for ref,_,_ in rows) else "absent")+
+                  " timing="+timing,flush=True)
+        except (ValueError,TypeError,KeyError,IndexError,AttributeError):
+            pass
     except Exception:
         print("SOL supplied transfer audit: unavailable",flush=True)
 
