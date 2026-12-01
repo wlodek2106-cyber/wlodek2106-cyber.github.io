@@ -372,6 +372,8 @@ def release_db_verified():
     return bool(commit and proof.is_file() and proof.read_text().strip()==commit)
 
 def run_release_db_checks():
+    from migrate import prepare_release_schema
+    prepare_release_schema()
     import unittest
     from test_accounts_integration import AccountIntegration
     result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(AccountIntegration))
