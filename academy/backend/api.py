@@ -429,6 +429,15 @@ def dispatch(method,path,body,token):
     if path=="/checkout/history" and method=="POST":
         from checkout import history
         return 200,history(token,body.get("offset",0))
+    if path=="/admin/sol-pilot" and method=="GET":
+        from sol_owner_pilot import status
+        return 200,status(token)
+    if path=="/admin/sol-pilot/create" and method=="POST":
+        from sol_owner_pilot import create
+        return 201,create(token,body.get("consent"))
+    if path=="/admin/sol-pilot/confirm" and method=="POST":
+        from sol_owner_pilot import confirm
+        return 200,confirm(token,body.get("id"),body.get("signature"))
     if path=="/admin/sol-preflight" and method=="POST":
         from sol_market_data import owner_preflight
         return 200,owner_preflight(token)
