@@ -121,3 +121,31 @@ def discover(token):
         try:return confirm(token,str(row[0]),sig)
         except ValueError:continue
     return {**payload(row,now),"discovery":"not_verified"}
+
+def audit_configured_transfer():
+    """Read-only operator-requested lookup. Never logs a signature or writes a payment."""
+    import os
+    from native_sol import match_reason
+    sig=os.getenv("ACADEMY_SOL_PILOT_AUDIT_SIGNATURE","").strip()
+    if not sig:return
+    try:
+        if len(decode58(sig))!=64:
+            print("SOL supplied transfer audit: invalid_signature",flush=True);return
+        if not mainnet_ready():
+            print("SOL supplied transfer audit: mainnet_unavailable",flush=True);return
+        tx=rpc_call("getTransaction",[sig,{"encoding":"json","commitment":"finalized","maxSupportedTransactionVersion":0}],15)
+        if tx is None:
+            print("SOL supplied transfer audit: not_finalized_or_missing",flush=True);return
+        ids=[int(x.strip()) for x in os.getenv("ACADEMY_PARTNER_ADMIN_IDS","").split(",")
+             if x.strip().isascii() and x.strip().isdigit() and 0<int(x.strip())<2**63]
+        with transaction() as cur:
+            cur.execute("""SELECT reference,created_at,expires_at FROM sol_owner_pilot
+                WHERE owner_id=ANY(%s) AND recipient=%s
+                ORDER BY created_at DESC LIMIT 10""",(ids,TREASURY))
+            rows=cur.fetchall()
+        if not rows:
+            print("SOL supplied transfer audit: no_owner_pilot",flush=True);return
+        reasons=[match_reason(tx,sig,AMOUNT,ref,created,expiry) for ref,created,expiry in rows]
+        print("SOL supplied transfer audit: "+("verified" if "verified" in reasons else ",".join(sorted(set(reasons)))),flush=True)
+    except Exception:
+        print("SOL supplied transfer audit: unavailable",flush=True)
