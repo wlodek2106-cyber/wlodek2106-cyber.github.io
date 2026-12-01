@@ -1434,6 +1434,27 @@ class ProgressTests(unittest.TestCase):
         self.assertEqual(r["en"]["exam"]["count"],0)
         self.assertEqual(r["ru"]["lesson"]["count"],1)
         self.assertNotIn(2,r["ru"]["lesson"]["missing"])
+    def test_core_exam_localizations_preserve_grading(self):
+        import json
+        from pathlib import Path
+        from assessment import prepare_attempt,grade_attempt
+        from content_vault import validate,legacy_overlap
+        read=lambda name:json.loads(Path(__file__).with_name(name).read_text())
+        source={2:read("quiz02.json"),**{d["day"]:d["questions"] for d in read("quiz03_30.json")}}
+        for lang,days in read("quiz02_30_translations.json").items():
+            self.assertIn(lang,("ru","uk","pl"))
+            self.assertEqual(set(map(int,days)),set(range(2,31)))
+            for d,bank in days.items():
+                day=int(d)
+                validate("exam",day,lang,bank)
+                self.assertEqual([q["id"] for q in bank],[q["id"] for q in source[day]])
+                self.assertEqual(legacy_overlap(bank),len(bank))
+                attempt,key=prepare_attempt(bank)
+                lookup={q["id"]:q["correct"] for q in bank}
+                answers={q["id"]:q["options"].index(lookup[q["id"]]) for q in attempt["questions"]}
+                self.assertEqual(grade_attempt(answers,key)["score"],100)
+                self.assertTrue(all("correct" not in q for q in attempt["questions"]))
+
     def test_curriculum_inventory_excludes_malformed_records(self):
         from content_vault import inventory,load
         from unittest.mock import Mock,patch
