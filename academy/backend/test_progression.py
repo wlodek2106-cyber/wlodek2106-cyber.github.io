@@ -362,6 +362,27 @@ class ProgressTests(unittest.TestCase):
                 self.assertEqual(pilot_match_reason({},"sig","ref",now,now+timedelta(minutes=5)),expected)
                 self.assertEqual(check.call_args_list[1].args[-1]-check.call_args_list[0].args[-1],timedelta(hours=24))
 
+    def test_owner_receipt_read_only(self):
+        from sol_owner_pilot import receipt
+        from payment_policy import TREASURY
+        from unittest.mock import patch,MagicMock
+        now=datetime.now(timezone.utc)
+        sig="1"*64
+        row=("id","reference",TREASURY,now-timedelta(minutes=10),now-timedelta(minutes=5),None,None,False)
+        tx={"blockTime":int(now.timestamp()),"meta":{"err":None,"preBalances":[10],"postBalances":[1000010]},"transaction":{"signatures":[sig],"message":{"accountKeys":[TREASURY]}}}
+        with patch("sol_owner_pilot.owner",return_value=24),patch("sol_owner_pilot.transaction") as db,patch("sol_owner_pilot.latest",return_value=row),patch("sol_owner_pilot.mainnet_ready",return_value=True),patch("sol_owner_pilot.rpc_call",return_value=tx),patch("sol_owner_pilot.pilot_match_reason",return_value="missing_reference"):
+            d=receipt("owner-token",sig)
+            self.assertTrue(d["exact_receipt"])
+            self.assertTrue(d["finalized"])
+            self.assertFalse(d["invoice_match"])
+            self.assertFalse(d["reference_present"])
+            self.assertFalse(d["recorded"])
+            self.assertEqual(d["timing"],"after")
+            db.return_value.__enter__.return_value.execute.assert_not_called()
+        with patch("sol_owner_pilot.owner",side_effect=PermissionError),patch("sol_owner_pilot.rpc_call") as rpc:
+            with self.assertRaises(PermissionError):receipt("not-owner",sig)
+            rpc.assert_not_called()
+
     def test_native_sol_mainnet_only(self):
         from native_sol import verify_sol,mainnet_ready,MAINNET_GENESIS
         from unittest.mock import patch
