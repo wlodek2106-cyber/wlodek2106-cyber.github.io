@@ -115,7 +115,13 @@ class CheckoutIntegration(unittest.TestCase):
                         sig="1"*64
                         with patch.object(pilot,"verify_sol",return_value=False):
                             with self.assertRaises(ValueError):pilot.confirm(token,test["id"],sig)
-                        done=pilot.confirm(token,test["id"],sig)["pilot"]
+                        with patch.object(pilot,"rpc_call",return_value=[{"signature":sig,"err":None}]) as discover_rpc:
+                            done=pilot.discover(token)["pilot"]
+                            discover_rpc.assert_called_once()
+                        with patch.dict(os.environ,{"ACADEMY_ADMIN_ENABLED":"true","ACADEMY_PARTNER_ADMIN_IDS":str(student)}):
+                            self.assertTrue(pilot.release_evidence())
+                        with patch.dict(os.environ,{"ACADEMY_ADMIN_ENABLED":"false"}):
+                            self.assertFalse(pilot.release_evidence())
                         self.assertEqual(done["status"],"verified")
                         self.assertNotIn("url",done)
                         self.assertEqual(pilot.confirm(token,test["id"],sig)["pilot"],done)
