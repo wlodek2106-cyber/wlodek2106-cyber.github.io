@@ -42,7 +42,7 @@ def settle(token,invoice,signature):
         cur.execute("SELECT 1 FROM enrollments WHERE student_id=%s AND paid_at IS NOT NULL",(student,))
         if cur.fetchone():
             raise ValueError("Already enrolled; contact support")
-        cur.execute("SELECT 1 FROM academy_job_payments WHERE signature=%s UNION ALL SELECT 1 FROM payment_invoices WHERE signature=%s LIMIT 1",(signature,signature))
+        cur.execute("SELECT 1 FROM academy_job_payments WHERE signature=%s UNION ALL SELECT 1 FROM payment_invoices WHERE signature=%s UNION ALL SELECT 1 FROM sol_owner_pilot WHERE signature=%s LIMIT 1",(signature,signature,signature))
         if cur.fetchone():
             raise ValueError("Signature already used")
         cur.execute("UPDATE payment_invoices SET signature=%s,paid_at=now() WHERE id=%s",(signature,invoice))
