@@ -722,8 +722,22 @@ class LaunchIntegration(unittest.TestCase):
                     # Closing new issuance must not prevent recording an already issued payment.
                     with patch.dict(os.environ,{"ACADEMY_MARKETPLACE_PAYMENTS_ENABLED":"false"}),patch.object(mp,"verify_chain",lambda s,p,r,f,c,t:mp.matches(tx,s,p,r,f,c,t)):
                         with self.assertRaises(PermissionError): mp.settle(buyer,{"id":split_job,"signature":sig})
+                        # A course signature cannot also settle a marketplace job.
+                        cur.execute("UPDATE payment_invoices SET signature=%s WHERE id=%s",(sig,invoice["id"]))
+                        with self.assertRaisesRegex(ValueError,"Signature already used"):
+                            mp.settle(partner,{"id":split_job,"signature":sig})
+                        cur.execute("UPDATE payment_invoices SET signature=%s WHERE id=%s",("test-"+suffix,invoice["id"]))
                         self.assertTrue(mp.settle(partner,{"id":split_job,"signature":sig})["paid"])
                         self.assertTrue(mp.settle(partner,{"id":split_job,"signature":sig})["paid"])
+                        # The reverse direction must reject the same finalized signature too.
+                        replay_email="replay-"+suffix+"@example.invalid"
+                        accounts.register(replay_email,password,"Test","Replay")
+                        replay_token=accounts.login(replay_email,password)
+                        replay_invoice=checkout.create_invoice(replay_token,"pro")
+                        with patch.object(settlement,"verify_usdc",return_value=True):
+                            with self.assertRaisesRegex(ValueError,"Signature already used"):
+                                settlement.settle(replay_token,replay_invoice["id"],sig)
+                        self.assertFalse(learning.student_progress(replay_token)["paid"])
                         with self.assertRaises(ValueError): mp.settle(partner,{"id":split_job,"signature":other_sig})
                     self.assertEqual(job_transition(cur,partner_id,{"id":split_job,"action":"complete"})["status"],"completed")
                     after=mp.treasury_report(cur)
