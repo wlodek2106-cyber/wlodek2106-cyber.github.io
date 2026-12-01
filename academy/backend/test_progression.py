@@ -353,6 +353,15 @@ class ProgressTests(unittest.TestCase):
             audit_configured_transfer()
             rpc.assert_not_called()
 
+    def test_owner_late_transfer_does_not_bypass_other_checks(self):
+        from sol_owner_pilot import pilot_match_reason
+        from unittest.mock import patch
+        now=datetime.now(timezone.utc)
+        for second,expected in (("verified","verified_late"),("missing_reference","missing_reference"),("wrong_amount","wrong_amount"),("outside_invoice_window","outside_invoice_window")):
+            with patch("native_sol.match_reason",side_effect=["outside_invoice_window",second]) as check:
+                self.assertEqual(pilot_match_reason({},"sig","ref",now,now+timedelta(minutes=5)),expected)
+                self.assertEqual(check.call_args_list[1].args[-1]-check.call_args_list[0].args[-1],timedelta(hours=24))
+
     def test_native_sol_mainnet_only(self):
         from native_sol import verify_sol,mainnet_ready,MAINNET_GENESIS
         from unittest.mock import patch
