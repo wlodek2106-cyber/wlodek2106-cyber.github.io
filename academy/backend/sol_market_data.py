@@ -6,7 +6,7 @@ from urllib.request import Request,urlopen,build_opener,HTTPRedirectHandler
 from native_sol import quote_lamports,price
 
 BINANCE="https://data-api.binance.vision/api/v3/aggTrades?symbol=SOLUSDC&limit=1"
-KRAKEN="https://api.kraken.com/0/public/Trades?pair=SOLUSDC&count=1"
+KRAKEN="https://api.kraken.com/0/public/PostTrade?symbol=SOL%2FUSDC&count=1"
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):
@@ -27,16 +27,13 @@ def parse_binance(data):
 
 def parse_kraken(data):
     if data.get("error"):raise ValueError("Kraken response error")
-    result=data["result"]
-    pairs=[key for key in result if key!="last"]
-    if pairs!=["SOLUSDC"]:raise ValueError("Wrong or ambiguous market")
-    rows=result["SOLUSDC"]
+    rows=data["result"]["trades"]
     if not isinstance(rows,list) or len(rows)!=1:raise ValueError("Invalid Kraken trade")
     item=rows[0]
-    if not isinstance(item,list) or len(item)<6 or type(item[2]) not in (int,float):
-        raise ValueError("Invalid Kraken trade timestamp")
-    stamp=datetime.fromtimestamp(item[2],timezone.utc)
-    return ("kraken",str(price(item[0])),stamp)
+    if item["symbol"]!="SOL/USDC":raise ValueError("Wrong market")
+    stamp=datetime.fromisoformat(item["trade_ts"].replace("Z","+00:00"))
+    if stamp.tzinfo is None:raise ValueError("Missing timezone")
+    return ("kraken",str(price(item["price"])),stamp)
 
 def observations(fetch=read_json):
     return [parse_binance(fetch(BINANCE)),parse_kraken(fetch(KRAKEN))]
