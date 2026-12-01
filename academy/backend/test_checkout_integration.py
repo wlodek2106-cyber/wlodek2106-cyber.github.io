@@ -58,14 +58,20 @@ class CheckoutIntegration(unittest.TestCase):
                     summary=report(cur,7)
                     self.assertEqual(len(summary["period"]["series"]),7)
                     self.assertIn("unpaid_reserve_atomic",summary["alltime"])
-                    # Synthetic SOL quote only; the transaction is rolled back, no funds or RPC.
-                    from payment_policy import TREASURY
-                    sol_id=str(uuid.uuid4())
-                    cur.execute("""INSERT INTO payment_invoices
-                        (id,student_id,plan,asset,amount_atomic,reference,recipient,expires_at,
-                         sol_quote_usdc_atomic,sol_quote_rate,sol_quoted_at)
-                        VALUES (%s,%s,'starter','SOL',1890500000,%s,%s,now()+interval '5 minutes',
-                                189050000,100,now())""",(sol_id,student,checkout.reference_key(),TREASURY))
+                    # Exercise staged SOL checkout with fake market observations, no funds or RPC.
+                    from datetime import datetime,timezone
+                    import settlement
+                    with self.assertRaises(PermissionError):
+                        checkout.create_invoice(token,"starter","SOL")
+                    stamp=datetime.now(timezone.utc)
+                    with patch.object(checkout,"sol_issuance_ready",return_value=True),patch.object(checkout,"invoice_observations",return_value=[("a","100",stamp),("b","100",stamp)]):
+                        sol=checkout.create_invoice(token,"starter","SOL")
+                    sol_id=sol["id"]
+                    self.assertEqual(sol["asset"],"SOL")
+                    self.assertIn("amount=1.8905",sol["url"])
+                    self.assertNotIn("spl-token",sol["url"])
+                    self.assertEqual(checkout.active_invoice(token)["invoice"],sol)
+                    self.assertIsNone(checkout.active_invoice(stranger)["invoice"])
                     cur.execute("SELECT asset,amount_atomic,received_atomic FROM course_payment_accounting WHERE id=%s",(sol_id,))
                     self.assertEqual(cur.fetchone(),("SOL",189050000,1890500000))
                     sol_item=next(i for i in checkout.history(token)["items"] if i["id"]==sol_id)
@@ -79,10 +85,21 @@ class CheckoutIntegration(unittest.TestCase):
                             cur.execute("UPDATE payment_invoices SET amount_atomic=1 WHERE id=%s",(sol_id,))
                     with self.assertRaises(CheckViolation):
                         with cur.connection.transaction():
-                            cur.execute("UPDATE payment_invoices SET expires_at=now()+interval '10 minutes' WHERE id=%s",(sol_id,))
+                            cur.execute("UPDATE payment_invoices SET expires_at=sol_quoted_at+interval '10 minutes' WHERE id=%s",(sol_id,))
                     with self.assertRaises(CheckViolation):
                         with cur.connection.transaction():
                             cur.execute("UPDATE payment_invoices SET sol_quote_rate=NULL WHERE id=%s",(sol_id,))
+                    sig="synthetic-sol-"+uuid.uuid4().hex
+                    with patch.object(settlement,"transaction",shared),patch.object(settlement,"verify_sol",return_value=False):
+                        with self.assertRaises(ValueError):settlement.settle(token,sol_id,sig)
+                    with patch.object(settlement,"transaction",shared),patch.object(settlement,"verify_sol",return_value=True) as verify:
+                        with self.assertRaises(ValueError):settlement.settle(stranger,sol_id,sig)
+                        self.assertTrue(settlement.settle(token,sol_id,sig)["paid"])
+                        self.assertTrue(settlement.settle(token,sol_id,sig)["paid"])
+                        self.assertEqual(verify.call_count,1)
+                    self.assertEqual(checkout.history(token)["items"][0]["status"],"paid")
+                    cur.execute("SELECT plan,paid_at IS NOT NULL FROM enrollments WHERE student_id=%s",(student,))
+                    self.assertEqual(cur.fetchone(),("starter",True))
 
                 raise Rollback()
         except Rollback:
