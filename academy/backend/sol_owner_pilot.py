@@ -15,18 +15,18 @@ class PilotMismatch(ValueError):
         super().__init__(code)
 def payload(row,now):
     if not row:return {"pilot":None}
-    identifier,reference,recipient,created,expiry,signature,verified=row
+    identifier,reference,recipient,created,expiry,signature,verified,late=row
     status="verified" if verified else "active" if now<expiry else "expired"
     out={"id":str(identifier),"amount_atomic":AMOUNT,"asset":"SOL","recipient":recipient,
          "status":status,"created_at":created.isoformat(),"expires_at":expiry.isoformat(),
-         "signature":signature,"verified_at":verified.isoformat() if verified else None}
+         "signature":signature,"verified_at":verified.isoformat() if verified else None,"verified_late":late}
     if status=="active" and recipient==TREASURY:
         out["url"]="solana:"+recipient+"?"+urlencode({"amount":"0.001","reference":reference,
                    "label":"Zer0Life Academy owner test","message":"Real SOL test; no course purchase"})
     return {"pilot":out}
 
 def latest(cur,sid):
-    cur.execute("""SELECT id,reference,recipient,created_at,expires_at,signature,verified_at
+    cur.execute("""SELECT id,reference,recipient,created_at,expires_at,signature,verified_at,verified_late
         FROM sol_owner_pilot WHERE owner_id=%s ORDER BY created_at DESC LIMIT 1""",(sid,))
     return cur.fetchone()
 
@@ -49,7 +49,7 @@ def create(token,consent):
         identifier=str(uuid4());ref=reference_key()
         cur.execute("""INSERT INTO sol_owner_pilot(id,owner_id,reference,recipient,amount_atomic,created_at,expires_at)
             VALUES (%s,%s,%s,%s,%s,%s,%s)
-            RETURNING id,reference,recipient,created_at,expires_at,signature,verified_at""",
+            RETURNING id,reference,recipient,created_at,expires_at,signature,verified_at,verified_late""",
             (identifier,sid,ref,TREASURY,AMOUNT,now,now+timedelta(minutes=5)))
         return payload(cur.fetchone(),now)
 
@@ -61,7 +61,7 @@ def confirm(token,identifier,signature):
     except (ValueError,TypeError):valid=False
     if not valid:raise PilotMismatch("invalid_signature")
     with transaction() as cur:
-        cur.execute("""SELECT id,reference,recipient,created_at,expires_at,signature,verified_at
+        cur.execute("""SELECT id,reference,recipient,created_at,expires_at,signature,verified_at,verified_late
             FROM sol_owner_pilot WHERE owner_id=%s AND id=%s""",(sid,identifier))
         row=cur.fetchone()
     if not row:raise PermissionError("Pilot unavailable")
@@ -70,15 +70,25 @@ def confirm(token,identifier,signature):
         return payload(row,datetime.now(timezone.utc))
     if row[2]!=TREASURY:raise PilotMismatch("wrong_recipient")
     reason=inspect_sol(signature,AMOUNT,row[1],row[3],row[4])
+    late=False
+    if reason=="outside_invoice_window":
+        # Owner pilot only: recover a genuine transfer made up to 24h after expiry.
+        # Ordinary course/marketplace deadlines remain unchanged.
+        reason=inspect_sol(signature,AMOUNT,row[1],row[3],row[4]+timedelta(hours=24))
+        late=reason=="verified"
     if reason!="verified":
         print("SOL pilot verification: "+reason,flush=True)
         raise PilotMismatch(reason)
+    return store_verified(sid,row,signature,late)
+
+def store_verified(sid,row,signature,late):
+    identifier=str(row[0])
     with transaction() as cur:
         cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",("academy:payment:"+signature,))
-        cur.execute("""SELECT id,reference,recipient,created_at,expires_at,signature,verified_at
+        cur.execute("""SELECT id,reference,recipient,created_at,expires_at,signature,verified_at,verified_late
             FROM sol_owner_pilot WHERE owner_id=%s AND id=%s FOR UPDATE""",(sid,identifier))
         current=cur.fetchone()
-        if not current:raise PermissionError("Pilot unavailable")
+        if not current or current[:5]!=row[:5]:raise PermissionError("Pilot unavailable or changed")
         if current[5]:
             if current[5]!=signature:raise ValueError("Pilot already verified")
             return payload(current,datetime.now(timezone.utc))
@@ -86,10 +96,10 @@ def confirm(token,identifier,signature):
             UNION ALL SELECT 1 FROM academy_job_payments WHERE signature=%s
             UNION ALL SELECT 1 FROM sol_owner_pilot WHERE signature=%s LIMIT 1""",(signature,signature,signature))
         if cur.fetchone():raise ValueError("Signature already used")
-        cur.execute("""UPDATE sol_owner_pilot SET signature=%s,verified_at=now() WHERE id=%s
-            RETURNING id,reference,recipient,created_at,expires_at,signature,verified_at""",(signature,identifier))
+        cur.execute("""UPDATE sol_owner_pilot SET signature=%s,verified_at=now(),verified_late=%s WHERE id=%s
+            RETURNING id,reference,recipient,created_at,expires_at,signature,verified_at,verified_late""",(signature,late,identifier))
         result=payload(cur.fetchone(),datetime.now(timezone.utc))
-        print("SOL pilot verification: verified",flush=True)
+        print("SOL pilot verification: "+("verified_late" if late else "verified"),flush=True)
         return result
 
 def release_evidence():
@@ -145,7 +155,15 @@ def audit_configured_transfer():
             rows=cur.fetchall()
         if not rows:
             print("SOL supplied transfer audit: no_owner_pilot",flush=True);return
-        reasons=[match_reason(tx,sig,AMOUNT,ref,created,expiry) for ref,created,expiry in rows]
+        reasons=[pilot_match_reason(tx,sig,ref,created,expiry) for ref,created,expiry in rows]
         print("SOL supplied transfer audit: "+("verified" if "verified" in reasons else ",".join(sorted(set(reasons)))),flush=True)
     except Exception:
         print("SOL supplied transfer audit: unavailable",flush=True)
+
+def pilot_match_reason(tx,sig,ref,created,expiry):
+    from native_sol import match_reason
+    reason=match_reason(tx,sig,AMOUNT,ref,created,expiry)
+    if reason=="outside_invoice_window":
+        extended=match_reason(tx,sig,AMOUNT,ref,created,expiry+timedelta(hours=24))
+        return "verified_late" if extended=="verified" else extended
+    return reason
