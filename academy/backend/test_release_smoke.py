@@ -110,6 +110,16 @@ class ReleaseSmokeTests(unittest.TestCase):
             self.assertIn(marker,body)
         self.assertIn("Центр запуска владельца".encode(),body)
 
+    def test_private_notification_and_session_ui_assets(self):
+        code,_,body=self.request("/command-center.js")
+        self.assertEqual(code,200)
+        self.assertIn(b"data.marketplace_unread",body)
+        self.assertIn(b"data?.support_unread",body)
+        code,_,body=self.request("/support.js")
+        self.assertEqual(code,200)
+        self.assertIn(b"sec.active_sessions",body)
+        self.assertIn(b"certificateDiagWords",body)
+
     def test_dashboard_shell_assets(self):
         from server import dashboard_shell,dashboard_csp
         original=b'<html><style>body{}</style><nav id="academyNav"></nav><script>let original=1;</script></html>'
