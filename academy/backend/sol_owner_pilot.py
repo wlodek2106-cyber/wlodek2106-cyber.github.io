@@ -32,7 +32,14 @@ def latest(cur,sid):
 
 def status(token):
     sid=owner(token)
-    with transaction() as cur:return payload(latest(cur,sid),datetime.now(timezone.utc))
+    with transaction() as cur:
+        row=latest(cur,sid)
+        result=payload(row,datetime.now(timezone.utc))
+        if row:
+            cur.execute("SELECT signature,acknowledged_at FROM sol_owner_receipt_note WHERE pilot_id=%s",(row[0],))
+            note=cur.fetchone()
+            if note:result["receipt_note"]={"signature":note[0],"acknowledged_at":note[1].isoformat(),"status":"received_unmatched"}
+        return result
 
 def create(token,consent):
     sid=owner(token)
@@ -44,6 +51,9 @@ def create(token,consent):
         now=datetime.now(timezone.utc)
         row=latest(cur,sid)
         if row:
+            cur.execute("SELECT signature,acknowledged_at FROM sol_owner_receipt_note WHERE pilot_id=%s",(row[0],))
+            note=cur.fetchone()
+            if note:return {**payload(row,now),"receipt_note":{"signature":note[0],"acknowledged_at":note[1].isoformat(),"status":"received_unmatched"}}
             if row[6] or now<row[4]:return payload(row,now)
             if now<row[3]+timedelta(days=1):raise ValueError("One test invoice per 24 hours")
         identifier=str(uuid4());ref=reference_key()
@@ -94,7 +104,8 @@ def store_verified(sid,row,signature,late):
             return payload(current,datetime.now(timezone.utc))
         cur.execute("""SELECT 1 FROM payment_invoices WHERE signature=%s
             UNION ALL SELECT 1 FROM academy_job_payments WHERE signature=%s
-            UNION ALL SELECT 1 FROM sol_owner_pilot WHERE signature=%s LIMIT 1""",(signature,signature,signature))
+            UNION ALL SELECT 1 FROM sol_owner_pilot WHERE signature=%s
+            UNION ALL SELECT 1 FROM sol_owner_receipt_note WHERE signature=%s LIMIT 1""",(signature,signature,signature,signature))
         if cur.fetchone():raise ValueError("Signature already used")
         cur.execute("""UPDATE sol_owner_pilot SET signature=%s,verified_at=now(),verified_late=%s WHERE id=%s
             RETURNING id,reference,recipient,created_at,expires_at,signature,verified_at,verified_late""",(signature,late,identifier))
@@ -216,3 +227,33 @@ def receipt(token,signature):
     except (KeyError,ValueError,TypeError,IndexError,AttributeError):
         return {"finalized":False,"exact_receipt":False,"reference_present":False,"invoice_match":False,"recorded":False}
     return result
+
+def acknowledge_receipt(token,signature,consent):
+    """Record an owner-acknowledged, exact but unmatched receipt, never a settlement."""
+    sid=owner(token)
+    if consent is not True:raise ValueError("Explicit acknowledgement required")
+    with transaction() as cur:row=latest(cur,sid)
+    if not row or row[5]:raise ValueError("No outstanding owner pilot")
+    # Recheck on-chain; never accept client-reported success.
+    result=receipt(token,signature)
+    if not (result.get("finalized") and result.get("exact_receipt")
+            and result.get("reference_present") is False
+            and result.get("timing") in ("within","after")
+            and result.get("reason")=="missing_reference"):
+        raise ValueError("Unmatched receipt not eligible")
+    with transaction() as cur:
+        cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",("academy:payment:"+signature,))
+        cur.execute("SELECT id,signature FROM sol_owner_pilot WHERE id=%s AND owner_id=%s FOR UPDATE",(row[0],sid))
+        current=cur.fetchone()
+        if not current or current[1]:raise ValueError("Pilot changed")
+        cur.execute("SELECT signature FROM sol_owner_receipt_note WHERE pilot_id=%s",(row[0],))
+        previous=cur.fetchone()
+        if previous and previous[0]!=signature:raise ValueError("Receipt already acknowledged")
+        if not previous:
+            cur.execute("""SELECT 1 FROM payment_invoices WHERE signature=%s
+                UNION ALL SELECT 1 FROM academy_job_payments WHERE signature=%s
+                UNION ALL SELECT 1 FROM sol_owner_pilot WHERE signature=%s
+                UNION ALL SELECT 1 FROM sol_owner_receipt_note WHERE signature=%s LIMIT 1""",(signature,signature,signature,signature))
+            if cur.fetchone():raise ValueError("Signature already used")
+            cur.execute("INSERT INTO sol_owner_receipt_note(pilot_id,signature) VALUES (%s,%s)",(row[0],signature))
+    return status(token)
