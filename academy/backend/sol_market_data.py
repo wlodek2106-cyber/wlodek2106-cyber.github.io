@@ -1,0 +1,52 @@
+"""Read-only public SOL/USDC market observations; no credentials or trading."""
+from datetime import datetime,timezone
+from decimal import Decimal
+import json
+from urllib.request import Request,urlopen,build_opener,HTTPRedirectHandler
+from native_sol import quote_lamports,price
+
+BINANCE="https://data-api.binance.vision/api/v3/aggTrades?symbol=SOLUSDC&limit=1"
+KRAKEN="https://api.kraken.com/0/public/PostTrade?symbol=SOL%2FUSDC&count=1"
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self,*args,**kwargs):
+        raise RuntimeError("Market data redirect refused")
+
+def read_json(url):
+    if url not in (BINANCE,KRAKEN):raise ValueError("Invalid market source")
+    with build_opener(NoRedirect()).open(Request(url,headers={"Accept":"application/json","User-Agent":"Zer0LifeAcademy/1.0"}),timeout=4) as response:
+        payload=response.read(65537)
+        if len(payload)>65536:raise RuntimeError("Market response too large")
+    return json.loads(payload)
+
+def parse_binance(data):
+    if not isinstance(data,list) or len(data)!=1:raise ValueError("Invalid Binance trade")
+    item=data[0]
+    if type(item["T"]) is not int:raise ValueError("Invalid timestamp")
+    return ("binance",str(price(item["p"])),datetime.fromtimestamp(item["T"]/1000,timezone.utc))
+
+def parse_kraken(data):
+    if data.get("error"):raise ValueError("Kraken response error")
+    rows=data["result"]["trades"]
+    if not isinstance(rows,list) or len(rows)!=1:raise ValueError("Invalid Kraken trade")
+    item=rows[0]
+    if item["symbol"]!="SOL/USDC":raise ValueError("Wrong market")
+    stamp=datetime.fromisoformat(item["trade_ts"].replace("Z","+00:00"))
+    if stamp.tzinfo is None:raise ValueError("Missing timezone")
+    return ("kraken",str(price(item["price"])),stamp)
+
+def preflight(fetch=read_json,clock=lambda:datetime.now(timezone.utc)):
+    """Owner diagnostics only. Never return an invoice, recipient or payment URL."""
+    try:
+        observations=[parse_binance(fetch(BINANCE)),parse_kraken(fetch(KRAKEN))]
+        q=quote_lamports("starter",False,observations,clock())
+    except (OSError,ValueError,TypeError,KeyError,AttributeError,RuntimeError,OverflowError,IndexError):
+        return {"available":False,"reason":"market_data_unavailable_or_inconsistent","invoice_issuance_enabled":False}
+    return {"available":True,"rate":q["sol_usdc_rate"],"observed_at":q["quoted_at"],
+            "sources":[{"name":n,"rate":p,"trade_at":t.isoformat()} for n,p,t in observations],
+            "invoice_issuance_enabled":False}
+
+def owner_preflight(token):
+    from partners import owner
+    owner(token)
+    return preflight()
