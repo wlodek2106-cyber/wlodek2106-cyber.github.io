@@ -46,15 +46,31 @@ def invoice_observations():
         raise RuntimeError("SOL market data unavailable") from exc
 
 def preflight(fetch=read_json,clock=lambda:datetime.now(timezone.utc)):
-    """Owner diagnostics only. Never return an invoice, recipient or payment URL."""
+    """Inspect both providers even when one fails. Never issue a payment."""
+    from datetime import timedelta
+    from urllib.error import HTTPError,URLError
+    quotes=[];statuses={}
+    for name,url,parse in (("binance",BINANCE,parse_binance),("kraken",KRAKEN,parse_kraken)):
+        try:
+            q=parse(fetch(url));quotes.append(q);statuses[name]="received"
+        except HTTPError as exc:
+            statuses[name]="rate_limited" if exc.code==429 else "http_error"
+        except (URLError,OSError):
+            statuses[name]="unreachable"
+        except (ValueError,TypeError,KeyError,AttributeError,RuntimeError,OverflowError,IndexError):
+            statuses[name]="invalid_response"
+    now=clock()
+    for name,value,stamp in quotes:
+        statuses[name]="ok" if timedelta(0)<=now-stamp<=timedelta(seconds=60) else "stale"
+    result={"available":False,"invoice_issuance_enabled":False,"source_status":statuses}
+    if any(v!="ok" for v in statuses.values()):
+        return {**result,"reason":"market_data_unavailable"}
     try:
-        quotes=observations(fetch)
-        q=quote_lamports("starter",False,quotes,clock())
-    except (OSError,ValueError,TypeError,KeyError,AttributeError,RuntimeError,OverflowError,IndexError):
-        return {"available":False,"reason":"market_data_unavailable_or_inconsistent","invoice_issuance_enabled":False}
-    return {"available":True,"rate":q["sol_usdc_rate"],"observed_at":q["quoted_at"],
-            "sources":[{"name":n,"rate":p,"trade_at":t.isoformat()} for n,p,t in quotes],
-            "invoice_issuance_enabled":False}
+        q=quote_lamports("starter",False,quotes,now)
+    except (ValueError,TypeError,OverflowError):
+        return {**result,"reason":"market_data_inconsistent"}
+    return {**result,"available":True,"rate":q["sol_usdc_rate"],"observed_at":q["quoted_at"],
+            "sources":[{"name":n,"rate":p,"trade_at":t.isoformat()} for n,p,t in quotes]}
 
 def release_diagnostic():
     """Bounded, read-only checks from the deployment environment."""
@@ -71,6 +87,8 @@ def log_release_diagnostic():
         result=release_diagnostic()
         print("SOL preflight: market_data="+("ok" if result["available"] else "unavailable")+
               " mainnet_rpc="+("ok" if result["mainnet_rpc_verified"] else "unavailable")+
+              " binance="+result.get("source_status",{}).get("binance","unknown")+
+              " kraken="+result.get("source_status",{}).get("kraken","unknown")+
               " issuance=closed",flush=True)
     except Exception:
         print("SOL preflight: diagnostic unavailable; issuance=closed",flush=True)
