@@ -137,6 +137,20 @@ SEO_COPY={
 }
 SEO_PATHS={"/learn/"+lang for lang in SEO_COPY}
 SEO_RESOURCES=SEO_PATHS|{"/robots.txt","/sitemap.xml"}
+PRESALE_SITE="https://zer0lifelabs.com/"
+PRESALE_COPY={
+    "en":("ZRL Presale","Participation is optional and separate from Academy enrollment. Visit the Zer0Life Labs website to check availability, eligibility, terms and risks. Token purchases can lose their entire value. No investment return is guaranteed. Academy does not process presale payments.","Open Zer0Life Labs","Back to Academy"),
+    "ru":("ZRL Presale","Участие добровольное и не связано с оплатой обучения. На сайте Zer0Life Labs проверьте доступность, условия, ограничения и риски. Покупка токенов может привести к полной потере средств. Доход не гарантирован. Академия не принимает оплату за токены.","Перейти на Zer0Life Labs","Вернуться в академию"),
+    "uk":("ZRL Presale","Участь добровільна й не пов’язана з оплатою навчання. На сайті Zer0Life Labs перевірте доступність, умови, обмеження та ризики. Купівля токенів може призвести до повної втрати коштів. Дохід не гарантовано. Академія не приймає оплату за токени.","Перейти на Zer0Life Labs","Повернутися до академії"),
+    "pl":("ZRL Presale","Udział jest dobrowolny i niezależny od opłaty za naukę. Na stronie Zer0Life Labs sprawdź dostępność, warunki, ograniczenia i ryzyko. Zakup tokenów może prowadzić do utraty wszystkich środków. Zysk nie jest gwarantowany. Akademia nie przyjmuje płatności za tokeny.","Przejdź do Zer0Life Labs","Wróć do Akademii")
+}
+def presale_document(query):
+    lang=query.get("lang",["en"])[0]
+    if lang not in PRESALE_COPY: lang="en"
+    title,description,cta,back=PRESALE_COPY[lang]
+    nav=" ".join(f'<a href="/zrl-presale?lang={l}" lang="{l}">{l.upper()}</a>' for l in PRESALE_COPY)
+    return f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{title} | Zer0Life Academy AI</title><link rel="icon" href="/academy-icon.svg"><style>body{{margin:0;background:#0d0f19;color:#f5f4ff;font:18px/1.65 system-ui}}main{{max-width:680px;margin:auto;padding:28px}}a{{color:#c6b8ff}}nav a{{margin-right:16px}}.cta{{display:inline-block;background:#b9a6ff;color:#141123;padding:12px 24px;border-radius:12px;font-weight:700;text-decoration:none}}</style></head><body><main><nav>{nav}</nav><p>ZER0LIFE ECOSYSTEM</p><h1>{title}</h1><p>{escape(description)}</p><p><a class="cta" href="{PRESALE_SITE}" rel="noopener noreferrer">{escape(cta)}</a></p><p><a href="{APP_ORIGIN}/dashboard?lang={lang}">{escape(back)}</a></p></main></body></html>'.encode("utf-8")
+
 def google_verification_tag():
     # The owner supplies only the public verification token through Render.
     token=os.getenv("ACADEMY_GOOGLE_SITE_VERIFICATION","").strip()
@@ -366,7 +380,7 @@ class Handler(BaseHTTPRequestHandler):
         host=self.headers.get("Host","").lower()
         if seo_origin()!=MARKETING_ORIGIN or host not in ("academy.zer0lifelabs.com","academy.zer0lifelabs.com:443"):
             return False
-        if self.command in ("GET","HEAD") and path in SEO_RESOURCES|{"/academy-icon.svg"}:
+        if self.command in ("GET","HEAD") and path in SEO_RESOURCES|{"/academy-icon.svg","/zrl-presale"}:
             return False
         if self.command in ("GET","HEAD") and path=="/":
             query=parse_qs(urlsplit(self.path).query)
@@ -388,6 +402,15 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length","0")
         self.end_headers()
         return True
+    def presale_page(self):
+        body=presale_document(parse_qs(urlsplit(self.path).query))
+        self.send_response(200)
+        self.send_header("Content-Type","text/html; charset=utf-8")
+        self.send_header("Cache-Control","no-store")
+        self.send_header("Content-Security-Policy","default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        self.send_header("Content-Length",str(len(body)))
+        self.end_headers()
+        if self.command=="GET": self.wfile.write(body)
     def seo_page(self,path):
         query=parse_qs(urlsplit(self.path).query)
         mime,body=seo_document(path,query)
@@ -409,6 +432,9 @@ class Handler(BaseHTTPRequestHandler):
         if not self.server.startup_ready:
             return self.startup_response(path)
         if self.marketing_host(path): return
+        if path=="/zrl-presale":
+            if self.command=="GET": return self.presale_page()
+            return self.respond(405,{"error":"Presale is external; no transactions accepted"})
         if self.command=="GET" and path in SEO_RESOURCES:
             return self.seo_page(path)
         if path=="/signup" and self.command in ("GET","POST"):
@@ -443,6 +469,12 @@ class Handler(BaseHTTPRequestHandler):
                 signup_params.update(landing_parameters(query))
                 signup_query=urlencode(signup_params)
                 signup_url=escape("/signup"+("?" + signup_query if signup_query else ""),quote=True).encode("ascii")
+                # Optional ecosystem link; no wallet or transaction data passes through Academy.
+                presale_lang=query.get("lang",["en"])[0]
+                if presale_lang not in PRESALE_COPY: presale_lang="en"
+                nav_anchor=b'<button id="paymentHistory"'
+                presale_link=(f'<a id="zrlPresaleLink" class="navItem" href="/zrl-presale?lang={presale_lang}" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">◇</span><span>ZRL Presale</span></a>').encode("ascii")
+                body=body.replace(nav_anchor,presale_link+nav_anchor,1)
                 # Native registration remains available even if the dashboard JS fails.
                 body=body.replace(b'<form id="login">',b'<form id="login" method="post" action="/login">',1)
                 body=body.replace(b'<form id="register" hidden novalidate>',b'<form id="register" hidden novalidate method="post" action="/register">',1)
@@ -529,6 +561,7 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         if self.server.startup_ready and self.marketing_host(path): return
+        if self.server.startup_ready and path=="/zrl-presale": return self.presale_page()
         if self.server.startup_ready and path=="/academy-icon.svg":
             body=Path(__file__).with_name("academy-icon.svg").read_bytes()
             self.send_response(200)
