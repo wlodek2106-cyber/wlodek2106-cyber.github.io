@@ -53,6 +53,36 @@ class ReleaseSmokeTests(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_public_discovery_and_indexing(self):
+        import xml.etree.ElementTree as ET
+        origin="https://zer0life-academy.onrender.com"
+        languages=("en","ru","uk","pl")
+        code,headers,body=self.request("/robots.txt")
+        self.assertEqual(code,200)
+        self.assertIn(("Sitemap: "+origin+"/sitemap.xml").encode(),body)
+        self.assertIn(b"User-agent: *\\n",body)
+        code,headers,body=self.request("/sitemap.xml")
+        self.assertEqual(code,200)
+        urls=[n.text for n in ET.fromstring(body).iter("{http://www.sitemaps.org/schemas/sitemap/0.9}loc")]
+        self.assertEqual(set(urls),{origin+"/learn/"+lang for lang in languages})
+        for lang in languages:
+            path="/learn/"+lang
+            code,headers,body=self.request(path,headers={"Host":"untrusted.invalid"})
+            self.assertEqual(code,200)
+            self.assertNotIn("x-robots-tag",headers)
+            self.assertIn(('lang="'+lang+'"').encode(),body)
+            self.assertIn((origin+path).encode(),body)
+            self.assertIn(('/signup?lang='+lang).encode(),body)
+            self.assertNotIn(b"untrusted.invalid",body)
+            for alt in languages: self.assertIn(('hreflang="'+alt+'"').encode(),body)
+            code,head,payload=self.request(path,"HEAD")
+            self.assertEqual((code,payload),(200,b""))
+            self.assertEqual(head["content-length"],headers["content-length"])
+        for path in ("/","/dashboard","/signup","/command-center","/support","/health"):
+            code,headers,body=self.request(path)
+            self.assertEqual(code,200)
+            self.assertIn("noindex",headers["x-robots-tag"])
+
     def test_private_pages_and_assets(self):
         for path,script in PRIVATE.items():
             with self.subTest(page=path):
