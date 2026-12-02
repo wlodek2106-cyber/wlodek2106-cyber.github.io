@@ -114,11 +114,27 @@ class ReleaseSmokeTests(unittest.TestCase):
     @patch.dict(os.environ,{"ACADEMY_GOOGLE_SITE_VERIFICATION":"TestToken_abc-123"})
     def test_google_verification_meta(self):
         tag=b'<meta name="google-site-verification" content="TestToken_abc-123">'
-        for path in ("/","/learn/en","/learn/pl"):
+        for path in ("/","/?view=classic","/learn/en","/learn/pl"):
             status,headers,body=self.request(path)
             self.assertEqual(status,200)
             self.assertEqual(body.count(tag),1)
+            self.assertLess(body.index(b"<head>"),body.index(tag))
+            self.assertLess(body.index(tag),body.index(b"</head>"))
+            self.assertLess(body.index(b"</head>"),body.index(b"<body>"))
             self.assertLess(body.index(tag),body.index(b"<style>"))
+        import gzip
+        status,headers,body=self.request("/",headers={"Accept-Encoding":"gzip"})
+        self.assertEqual(status,200)
+        self.assertEqual(headers["content-encoding"],"gzip")
+        body=gzip.decompress(body)
+        self.assertIn(tag,body.split(b"<head>",1)[1].split(b"</head>",1)[0])
+        self.http.startup_ready=False
+        try:
+            status,headers,body=self.request("/")
+            self.assertEqual(status,200)
+            self.assertIn(tag,body.split(b"<head>",1)[1].split(b"</head>",1)[0])
+        finally:
+            self.http.startup_ready=True
         for path in ("/dashboard","/signup","/command-center","/robots.txt","/sitemap.xml"):
             status,headers,body=self.request(path)
             self.assertEqual(status,200)
