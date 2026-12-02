@@ -145,4 +145,5 @@ jobs:
           python migrate.py
           python migrate.py
           python -m unittest -v test_payment_policy test_accounts_integration test_checkout_integration test_launch_integration
+          ACADEMY_TEST_DISPOSABLE_DB=true python -m unittest -v test_account_recovery
           python -c "from database import transaction; exec('with transaction() as cur:\n cur.execute(\"SELECT count(*) FROM students\")\n assert cur.fetchone()[0] == 0')"

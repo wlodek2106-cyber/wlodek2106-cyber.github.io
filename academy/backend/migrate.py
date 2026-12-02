@@ -22,6 +22,7 @@ def prepare_release_schema():
             cur.execute("SELECT to_regclass('academy.payment_invoices')")
             if not cur.fetchone()[0]:raise RuntimeError("Existing Academy payment schema required")
             sol_schema(cur)
+            cur.execute(Path(__file__).with_name("recovery_schema.sql").read_text())
 
 def migrate():
     url=os.environ["ACADEMY_DATABASE_URL"]
@@ -32,6 +33,7 @@ def migrate():
             for name in ("schema.sql","auth_schema.sql"):
                 cur.execute(Path(__file__).with_name(name).read_text())
             sol_schema(cur)
+            cur.execute(Path(__file__).with_name("recovery_schema.sql").read_text())
             cur.execute("SELECT to_regclass('academy.students'), to_regclass('academy.lesson_progress')")
             if not all(cur.fetchone()):
                 raise RuntimeError("Migration verification failed")

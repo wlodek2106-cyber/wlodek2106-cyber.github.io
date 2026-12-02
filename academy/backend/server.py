@@ -531,6 +531,21 @@ class Handler(BaseHTTPRequestHandler):
             token=auth[7:] if auth.startswith("Bearer ") else None
             if token is not None and len(token)>128:
                 return self.respond(403,{"error":"Access denied"})
+            if self.command=="POST" and path in ("/account/recovery/enroll","/account/recovery/verify","/recovery/request","/recovery/reset"):
+                if self.headers.get("Origin") != APP_ORIGIN or self.headers.get_content_type() != "application/json":
+                    return self.respond(403,{"error":"Access denied"})
+                if path.startswith("/account/") and not token:
+                    return self.respond(403,{"error":"Access denied"})
+                if path.startswith("/account/"):
+                    key = hashlib.sha256(token.encode()).hexdigest()
+                elif path=="/recovery/reset":
+                    raw_code = str(body.get("code",""))[:128]
+                    key = hashlib.sha256(raw_code.encode(errors="replace")).hexdigest()
+                else:
+                    key = str(body.get("email","")).strip().lower()[:254]
+                retry = auth_retry_after(path,key)
+                if retry:
+                    return self.respond(429,{"error":"Too many attempts; retry later","retry_after":retry})
             if self.command=="POST" and path in ("/login","/register"):
                 email=str(body.get("email","")).strip().lower()[:254]
                 if path=="/login": email=email.removeprefix("@")
@@ -630,6 +645,9 @@ def initialize():
         from database import ready
         if not ready():
             raise RuntimeError("Database readiness check failed")
+    from account_recovery import configured as recovery_configured, run as recovery_worker
+    if recovery_configured():
+        threading.Thread(target=recovery_worker,daemon=True,name="account-recovery").start()
     from certificate_mail import configured,run
     if configured():
         threading.Thread(target=run,daemon=True,name="certificate-email").start()

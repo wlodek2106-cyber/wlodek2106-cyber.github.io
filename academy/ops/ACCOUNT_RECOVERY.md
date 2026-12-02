@@ -1,0 +1,7 @@
+# Academy password recovery rollout
+
+Recovery is opt-in. Before they lose access, students sign in, use Account security → Set up password recovery, confirm the current password and 2FA (if enabled), then enter the one-time code sent to their existing account email. Existing accounts are not automatically verified. Administrator accounts are excluded. Sign-in, 2FA, enrollment and lesson progress are otherwise unchanged.
+
+Keep recovery disabled until a test proves real delivery from a verified Resend sender to an approved test inbox. Configure ACADEMY_EMAIL_FROM and ACADEMY_RESEND_API_KEY through the hosting provider's secret settings, never through chat or Git. Use a sending-only key for the verified sending domain. ACADEMY_RECOVERY_ENABLED=true enables the separate recovery worker and UI. It does not enable certificate mail or alter the certificate mail switch. Disable the recovery flag to remove the UI and stop new requests if delivery fails.
+
+Use disposable data for verification: migrate twice, run the recovery tests, then verify delivery and replay protection with the test account and a controlled inbox before announcing availability. In the account, check that email enrollment precedes reset, two-factor protection remains required, the old password and sessions do not work, and existing course progress remains. Reset does not sign a student in; registered passkeys are cleared so they can be enrolled again.

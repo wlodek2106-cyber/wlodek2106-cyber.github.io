@@ -91,6 +91,10 @@ def dispatch(method,path,body,token):
         except ValueError:
             # Do not reveal whether an address is registered or expose internal exceptions.
             return 400,{"error":"Registration unavailable; try signing in if you already have an account.","code":"registration_unavailable"}
+    if ((method=="GET" and path in ("/account/recovery/status","/recovery/availability"))
+        or (method=="POST" and path in ("/account/recovery/enroll","/account/recovery/verify","/recovery/request","/recovery/reset"))):
+        from account_recovery import dispatch as recovery_dispatch
+        return recovery_dispatch(path,body,token)
     if path=="/login" and method=="POST":
         return 200,{"token":login(body["email"],body["password"],body.get("code"))}
     if path=="/account/passkeys" and method=="GET":
