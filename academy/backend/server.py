@@ -137,6 +137,13 @@ SEO_COPY={
 }
 SEO_PATHS={"/learn/"+lang for lang in SEO_COPY}
 SEO_RESOURCES=SEO_PATHS|{"/robots.txt","/sitemap.xml"}
+def google_verification_tag():
+    # The owner supplies only the public verification token through Render.
+    token=os.getenv("ACADEMY_GOOGLE_SITE_VERIFICATION","").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,256}",token):
+        return ""
+    return '<meta name="google-site-verification" content="'+token+'">'
+    
 def seo_document(path):
     SEO_ORIGIN=seo_origin()
     if path=="/robots.txt":
@@ -149,7 +156,7 @@ def seo_document(path):
     alternates="".join(f'<link rel="alternate" hreflang="{l}" href="{SEO_ORIGIN}/learn/{l}">' for l in SEO_COPY)
     alternates+=f'<link rel="alternate" hreflang="x-default" href="{SEO_ORIGIN}/learn/en">'
     nav=" ".join(f'<a href="/learn/{l}" lang="{l}">{w[6]}</a>' for l,w in SEO_COPY.items())
-    page=f'''<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{escape(title)} | Zer0Life Academy AI</title><meta name="description" content="{escape(description,quote=True)}"><link rel="canonical" href="{SEO_ORIGIN}{path}">{alternates}<link rel="icon" href="/academy-icon.svg"><meta property="og:title" content="{escape(title,quote=True)} | Zer0Life Academy AI"><meta property="og:description" content="{escape(description,quote=True)}"><meta property="og:url" content="{SEO_ORIGIN}{path}"><meta property="og:type" content="website"><style>body{{margin:0;background:#0d0f19;color:#f5f4ff;font:18px/1.65 system-ui}}main,header,footer{{max-width:780px;margin:auto;padding:28px}}header{{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px}}a{{color:#c6b8ff}}nav a{{margin-right:12px}}h1{{font-size:clamp(34px,7vw,64px);line-height:1.13}}.cta{{display:inline-block;background:#b9a6ff;color:#141123;padding:12px 24px;border-radius:12px;font-weight:700;text-decoration:none}}small{{color:#bcb8d0}}</style></head><body><header><strong>ZER0LIFE ACADEMY AI</strong><nav>{nav}</nav></header><main><small>EARLY ACCESS</small><h1>{escape(title)}</h1><p>{escape(description)}</p><p>{escape(details)}</p><p><a class="cta" href="{APP_ORIGIN}/signup?lang={lang}">{escape(cta)}</a> &nbsp; <a href="{APP_ORIGIN}/dashboard?lang={lang}">{escape(login)}</a></p></main><footer><a href="{APP_ORIGIN}/legal">{escape(legal)}</a></footer></body></html>'''
+    page=f'''<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{escape(title)} | Zer0Life Academy AI</title>{google_verification_tag()}<meta name="description" content="{escape(description,quote=True)}"><link rel="canonical" href="{SEO_ORIGIN}{path}">{alternates}<link rel="icon" href="/academy-icon.svg"><meta property="og:title" content="{escape(title,quote=True)} | Zer0Life Academy AI"><meta property="og:description" content="{escape(description,quote=True)}"><meta property="og:url" content="{SEO_ORIGIN}{path}"><meta property="og:type" content="website"><style>body{{margin:0;background:#0d0f19;color:#f5f4ff;font:18px/1.65 system-ui}}main,header,footer{{max-width:780px;margin:auto;padding:28px}}header{{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px}}a{{color:#c6b8ff}}nav a{{margin-right:12px}}h1{{font-size:clamp(34px,7vw,64px);line-height:1.13}}.cta{{display:inline-block;background:#b9a6ff;color:#141123;padding:12px 24px;border-radius:12px;font-weight:700;text-decoration:none}}small{{color:#bcb8d0}}</style></head><body><header><strong>ZER0LIFE ACADEMY AI</strong><nav>{nav}</nav></header><main><small>EARLY ACCESS</small><h1>{escape(title)}</h1><p>{escape(description)}</p><p>{escape(details)}</p><p><a class="cta" href="{APP_ORIGIN}/signup?lang={lang}">{escape(cta)}</a> &nbsp; <a href="{APP_ORIGIN}/dashboard?lang={lang}">{escape(login)}</a></p></main><footer><a href="{APP_ORIGIN}/legal">{escape(legal)}</a></footer></body></html>'''
     return "text/html; charset=utf-8",page.encode("utf-8")
 
 class Handler(BaseHTTPRequestHandler):
@@ -350,6 +357,10 @@ class Handler(BaseHTTPRequestHandler):
                 recovery=(b'<p id="zRecoveryLink" style="text-align:center;font-size:12px;opacity:.78"><a href="/dashboard">Modern interface</a></p>' if classic else
                           b'<p id="zRecoveryLink" style="text-align:center;font-size:12px;opacity:.78"><a href="/dashboard?view=classic">Display options</a></p>')
                 body=body.replace(b'</noscript></section><p style="text-align:center">',b'</noscript></section>'+recovery+b'<p style="text-align:center">',1)
+            if path=="/":
+                tag=google_verification_tag()
+                if tag:
+                    body=body.replace(b"</title>",b"</title>"+tag.encode("ascii"),1)
             if path in AURORA_PAGES and not classic: body=aurora_shell(body)
             self.send_response(200)
             self.send_header("Content-Type","text/html; charset=utf-8")
