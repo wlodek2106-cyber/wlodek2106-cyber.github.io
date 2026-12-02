@@ -146,6 +146,61 @@ class ReleaseSmokeTests(unittest.TestCase):
                     self.assertEqual(status,200)
                     self.assertNotIn(b'<meta name="google-site-verification"',body)
 
+    @patch.dict(os.environ,{"ACADEMY_GA4_ENABLED":"false","ACADEMY_PUBLIC_DOMAIN_READY":"false"})
+    def test_campaign_landing_attribution(self):
+        ref="a"*24
+        route="/learn/pl?utm_source=instagram&ref="+ref+"&gclid=discard-me"
+        code,headers,body=self.request(route)
+        self.assertEqual(code,200)
+        self.assertEqual(headers["cache-control"],"no-store")
+        self.assertIn(("/signup?lang=pl&amp;campaign=instagram&amp;ref="+ref).encode(),body)
+        self.assertIn(("/learn/en?campaign=instagram&amp;ref="+ref).encode(),body)
+        self.assertNotIn(b"discard-me",body)
+        self.assertIn(b'rel="canonical" href="https://zer0life-academy.onrender.com/learn/pl"',body)
+        code,_,body=self.request("/signup?lang=pl&utm_source=google")
+        self.assertEqual(code,200)
+        self.assertIn(b'name="campaign_source" value="other"',body)
+        code,_,body=self.request("/learn/en?ref=invalid-ref&campaign=invalid-channel")
+        self.assertEqual(code,200)
+        self.assertNotIn(b"invalid-ref",body)
+        self.assertNotIn(b"invalid-channel",body)
+        with patch.dict(os.environ,{"ACADEMY_PUBLIC_DOMAIN_READY":"true"}):
+            code,headers,body=self.request("/?lang=uk&utm_source=google&ref="+ref,headers={"Host":"academy.zer0lifelabs.com"})
+            self.assertEqual(code,302)
+            self.assertEqual(headers["location"],"/learn/uk?campaign=other&ref="+ref)
+            code,headers,body=self.request("/signup?lang=uk&campaign=telegram&ref="+ref,headers={"Host":"academy.zer0lifelabs.com"})
+            self.assertEqual(code,302)
+            self.assertIn("campaign=telegram&ref="+ref,headers["location"])
+            self.assertIn("lang=uk",headers["location"])
+
+    @patch.dict(os.environ,{"ACADEMY_GA4_ENABLED":"true","ACADEMY_GA4_MEASUREMENT_ID":"G-TEST123456"})
+    def test_optional_analytics_consent_markup(self):
+        import hashlib,base64
+        from server import GA4_SCRIPT
+        for lang in ("en","ru","uk","pl"):
+            code,headers,body=self.request("/learn/"+lang)
+            self.assertEqual(code,200)
+            self.assertIn(b'id="optionalAnalytics"',body)
+            self.assertIn(b'id="allowAnalytics"',body)
+            self.assertIn(b'id="denyAnalytics"',body)
+            self.assertIn(b"yes.onclick=function()",body)
+            self.assertIn(b"no.onclick=function()",body)
+            self.assertIn(b"ad_personalization:'denied'",body)
+            self.assertNotIn(b'<script src="https://www.googletagmanager.com',body)
+            digest=base64.b64encode(hashlib.sha256(GA4_SCRIPT.encode()).digest()).decode()
+            self.assertIn("'sha256-"+digest+"'",headers["content-security-policy"])
+        for route in ("/learn/en?utm_source=google","/learn/en?ref="+"a"*24,"/dashboard","/signup","/command-center"):
+            code,headers,body=self.request(route)
+            self.assertEqual(code,200)
+            self.assertNotIn(b'id="optionalAnalytics"',body)
+            self.assertNotIn("googletagmanager.com",headers.get("content-security-policy",""))
+        for env in ({"ACADEMY_GA4_ENABLED":"false"},{"ACADEMY_GA4_MEASUREMENT_ID":"invalid"}):
+            with patch.dict(os.environ,env):
+                code,headers,body=self.request("/learn/en")
+                self.assertEqual(code,200)
+                self.assertNotIn(b'id="optionalAnalytics"',body)
+                self.assertNotIn("googletagmanager.com",headers["content-security-policy"])
+
     def test_private_pages_and_assets(self):
         for path,script in PRIVATE.items():
             with self.subTest(page=path):
