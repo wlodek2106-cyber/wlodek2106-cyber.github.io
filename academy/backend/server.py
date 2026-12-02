@@ -473,7 +473,7 @@ class Handler(BaseHTTPRequestHandler):
                 presale_lang=query.get("lang",["en"])[0]
                 if presale_lang not in PRESALE_COPY: presale_lang="en"
                 nav_anchor=b'<button id="paymentHistory"'
-                presale_link=(f'<a id="zrlPresaleLink" class="navItem" href="/zrl-presale?lang={presale_lang}" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">◇</span><span>ZRL Presale</span></a>').encode("ascii")
+                presale_link=(f'<a id="zrlPresaleLink" class="navItem" href="/zrl-presale?lang={presale_lang}" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">◇</span><span>ZRL Presale</span></a>').encode("utf-8")
                 body=body.replace(nav_anchor,presale_link+nav_anchor,1)
                 # Native registration remains available even if the dashboard JS fails.
                 body=body.replace(b'<form id="login">',b'<form id="login" method="post" action="/login">',1)
