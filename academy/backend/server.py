@@ -157,10 +157,13 @@ def explicit_dashboard_document(body, verification=""):
 
 def landing_parameters(query):
     from acquisition import SOURCES
-    source=query.get("campaign",[""])[0].lower()
+    aliases={"google":"other","googleads":"other","google_ads":"other","ig":"instagram","fb":"facebook"}
+    def normalized(key):
+        raw=query.get(key,[""])[0].lower()
+        return aliases.get(raw,raw)
+    source=normalized("campaign")
     if source not in SOURCES:
-        source=query.get("utm_source",[""])[0].lower()
-    source={"google":"other","googleads":"other","google_ads":"other","ig":"instagram","fb":"facebook"}.get(source,source)
+        source=normalized("utm_source")
     params={}
     if source in SOURCES: params["campaign"]=source
     ref=query.get("ref",[""])[0]
@@ -373,8 +376,12 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(302)
             self.send_header("Location","/learn/"+lang+("?"+urlencode(params) if params else ""))
         elif self.command in ("GET","HEAD") and path in ("/dashboard","/signup","/legal"):
+            query=parse_qs(urlsplit(self.path).query)
+            params=landing_parameters(query)
+            lang=query.get("lang",[""])[0]
+            if lang in SEO_COPY: params["lang"]=lang
             self.send_response(302)
-            self.send_header("Location",APP_ORIGIN+path)
+            self.send_header("Location",APP_ORIGIN+path+("?"+urlencode(params) if params else ""))
         else:
             self.send_response(404)
         self.send_header("Cache-Control","no-store")
@@ -432,7 +439,9 @@ class Handler(BaseHTTPRequestHandler):
             classic=parse_qs(urlsplit(self.path).query).get("view")==["classic"]
             if path in ("/","/dashboard"):
                 query=parse_qs(urlsplit(self.path).query)
-                signup_query=urlencode({k:query[k][0] for k in ("lang","ref","campaign","src","module","intent") if k in query and len(query[k][0])<=254})
+                signup_params={k:query[k][0] for k in ("lang","src","module","intent") if k in query and len(query[k][0])<=254}
+                signup_params.update(landing_parameters(query))
+                signup_query=urlencode(signup_params)
                 signup_url=escape("/signup"+("?" + signup_query if signup_query else ""),quote=True).encode("ascii")
                 # Native registration remains available even if the dashboard JS fails.
                 body=body.replace(b'<form id="login">',b'<form id="login" method="post" action="/login">',1)
