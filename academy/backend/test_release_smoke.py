@@ -111,6 +111,25 @@ class ReleaseSmokeTests(unittest.TestCase):
         code,headers,body=self.request("/learn/en","HEAD",headers=host)
         self.assertEqual((code,body),(200,b""))
 
+    @patch.dict(os.environ,{"ACADEMY_GOOGLE_SITE_VERIFICATION":"TestToken_abc-123"})
+    def test_google_verification_meta(self):
+        tag=b'<meta name="google-site-verification" content="TestToken_abc-123">'
+        for path in ("/","/learn/en","/learn/pl"):
+            status,headers,body=self.request(path)
+            self.assertEqual(status,200)
+            self.assertEqual(body.count(tag),1)
+            self.assertLess(body.index(tag),body.index(b"<style>"))
+        for path in ("/dashboard","/signup","/command-center","/robots.txt","/sitemap.xml"):
+            status,headers,body=self.request(path)
+            self.assertEqual(status,200)
+            self.assertNotIn(tag,body)
+        for invalid in ("",'<script>alert(1)</script>',"a"*257):
+            with patch.dict(os.environ,{"ACADEMY_GOOGLE_SITE_VERIFICATION":invalid}):
+                for path in ("/","/learn/en"):
+                    status,headers,body=self.request(path)
+                    self.assertEqual(status,200)
+                    self.assertNotIn(b'<meta name="google-site-verification"',body)
+
     def test_private_pages_and_assets(self):
         for path,script in PRIVATE.items():
             with self.subTest(page=path):
