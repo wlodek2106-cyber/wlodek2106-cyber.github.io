@@ -155,7 +155,21 @@ def explicit_dashboard_document(body, verification=""):
     head=head.replace(opening,opening+b"<head>"+verification.encode("ascii"),1)
     return head+b"</head><body>"+marker+rest.removesuffix(b"</html>")+b"</body></html>"
 
-def seo_document(path):
+def landing_parameters(query):
+    from acquisition import SOURCES
+    source=query.get("campaign",[""])[0].lower()
+    if source not in SOURCES:
+        source=query.get("utm_source",[""])[0].lower()
+    source={"google":"other","googleads":"other","google_ads":"other","ig":"instagram","fb":"facebook"}.get(source,source)
+    params={}
+    if source in SOURCES: params["campaign"]=source
+    ref=query.get("ref",[""])[0]
+    if re.fullmatch(r"[0-9a-f]{24}",ref): params["ref"]=ref
+    return params
+
+def seo_document(path,query=None):
+    query=query or {}
+    params=landing_parameters(query)
     SEO_ORIGIN=seo_origin()
     if path=="/robots.txt":
         return "text/plain; charset=utf-8",("User-agent: *\\nAllow: /\\nSitemap: "+SEO_ORIGIN+"/sitemap.xml\\n").encode()
@@ -166,8 +180,10 @@ def seo_document(path):
     title,description,details,cta,login,legal,_=SEO_COPY[lang]
     alternates="".join(f'<link rel="alternate" hreflang="{l}" href="{SEO_ORIGIN}/learn/{l}">' for l in SEO_COPY)
     alternates+=f'<link rel="alternate" hreflang="x-default" href="{SEO_ORIGIN}/learn/en">'
-    nav=" ".join(f'<a href="/learn/{l}" lang="{l}">{w[6]}</a>' for l,w in SEO_COPY.items())
-    page=f'''<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{escape(title)} | Zer0Life Academy AI</title>{google_verification_tag()}<meta name="description" content="{escape(description,quote=True)}"><link rel="canonical" href="{SEO_ORIGIN}{path}">{alternates}<link rel="icon" href="/academy-icon.svg"><meta property="og:title" content="{escape(title,quote=True)} | Zer0Life Academy AI"><meta property="og:description" content="{escape(description,quote=True)}"><meta property="og:url" content="{SEO_ORIGIN}{path}"><meta property="og:type" content="website"><style>body{{margin:0;background:#0d0f19;color:#f5f4ff;font:18px/1.65 system-ui}}main,header,footer{{max-width:780px;margin:auto;padding:28px}}header{{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px}}a{{color:#c6b8ff}}nav a{{margin-right:12px}}h1{{font-size:clamp(34px,7vw,64px);line-height:1.13}}.cta{{display:inline-block;background:#b9a6ff;color:#141123;padding:12px 24px;border-radius:12px;font-weight:700;text-decoration:none}}small{{color:#bcb8d0}}</style></head><body><header><strong>ZER0LIFE ACADEMY AI</strong><nav>{nav}</nav></header><main><small>EARLY ACCESS</small><h1>{escape(title)}</h1><p>{escape(description)}</p><p>{escape(details)}</p><p><a class="cta" href="{APP_ORIGIN}/signup?lang={lang}">{escape(cta)}</a> &nbsp; <a href="{APP_ORIGIN}/dashboard?lang={lang}">{escape(login)}</a></p></main><footer><a href="{APP_ORIGIN}/legal">{escape(legal)}</a></footer></body></html>'''
+    suffix=("?"+urlencode(params)) if params else ""
+    nav=" ".join(f'<a href="/learn/{l}{escape(suffix,quote=True)}" lang="{l}">{w[6]}</a>' for l,w in SEO_COPY.items())
+    signup_query=escape(urlencode({"lang":lang,**params}),quote=True)
+    page=f'''<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{escape(title)} | Zer0Life Academy AI</title>{google_verification_tag()}<meta name="description" content="{escape(description,quote=True)}"><link rel="canonical" href="{SEO_ORIGIN}{path}">{alternates}<link rel="icon" href="/academy-icon.svg"><meta property="og:title" content="{escape(title,quote=True)} | Zer0Life Academy AI"><meta property="og:description" content="{escape(description,quote=True)}"><meta property="og:url" content="{SEO_ORIGIN}{path}"><meta property="og:type" content="website"><style>body{{margin:0;background:#0d0f19;color:#f5f4ff;font:18px/1.65 system-ui}}main,header,footer{{max-width:780px;margin:auto;padding:28px}}header{{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px}}a{{color:#c6b8ff}}nav a{{margin-right:12px}}h1{{font-size:clamp(34px,7vw,64px);line-height:1.13}}.cta{{display:inline-block;background:#b9a6ff;color:#141123;padding:12px 24px;border-radius:12px;font-weight:700;text-decoration:none}}small{{color:#bcb8d0}}</style></head><body><header><strong>ZER0LIFE ACADEMY AI</strong><nav>{nav}</nav></header><main><small>EARLY ACCESS</small><h1>{escape(title)}</h1><p>{escape(description)}</p><p>{escape(details)}</p><p><a class="cta" href="{APP_ORIGIN}/signup?{signup_query}">{escape(cta)}</a> &nbsp; <a href="{APP_ORIGIN}/dashboard?lang={lang}">{escape(login)}</a></p></main><footer><a href="{APP_ORIGIN}/legal">{escape(legal)}</a></footer></body></html>'''
     return "text/html; charset=utf-8",page.encode("utf-8")
 
 class Handler(BaseHTTPRequestHandler):
@@ -261,7 +277,7 @@ class Handler(BaseHTTPRequestHandler):
             get=lambda k:q.get(k,[""])[0]
             ref=get("ref")
             return self.signup_page({"lang":get("lang"),"referral":ref if re.fullmatch(r"[0-9a-f]{24}",ref) else "",
-                "campaign_source":get("campaign") if get("campaign") in sources else "",
+                "campaign_source":landing_parameters(q).get("campaign",""),
                 "hire_source":(get("src") if get("src") in sources else "direct") if get("module")=="jobs" and get("intent")=="post" else ""})
         # Same-origin, bounded native POST; reuse the existing validation, release gate and rate limit.
         if self.headers.get("Origin")!="https://zer0life-academy.onrender.com" and not (not self.headers.get("Origin") and self.headers.get("Sec-Fetch-Site")=="same-origin"):
@@ -300,10 +316,12 @@ class Handler(BaseHTTPRequestHandler):
         if self.command in ("GET","HEAD") and path in SEO_RESOURCES|{"/academy-icon.svg"}:
             return False
         if self.command in ("GET","HEAD") and path=="/":
-            lang=parse_qs(urlsplit(self.path).query).get("lang",["en"])[0]
+            query=parse_qs(urlsplit(self.path).query)
+            lang=query.get("lang",["en"])[0]
             if lang not in SEO_COPY: lang="en"
+            params=landing_parameters(query)
             self.send_response(302)
-            self.send_header("Location","/learn/"+lang)
+            self.send_header("Location","/learn/"+lang+("?"+urlencode(params) if params else ""))
         elif self.command in ("GET","HEAD") and path in ("/dashboard","/signup","/legal"):
             self.send_response(302)
             self.send_header("Location",APP_ORIGIN+path)
@@ -314,10 +332,11 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         return True
     def seo_page(self,path):
-        mime,body=seo_document(path)
+        query=parse_qs(urlsplit(self.path).query)
+        mime,body=seo_document(path,query)
         self.send_response(200)
         self.send_header("Content-Type",mime)
-        self.send_header("Cache-Control","public, max-age=300")
+        self.send_header("Cache-Control","no-store" if query else "public, max-age=300")
         self.send_header("Content-Security-Policy","default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
         self.send_header("Content-Length",str(len(body)))
         self.end_headers()
