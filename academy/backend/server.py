@@ -167,6 +167,55 @@ def landing_parameters(query):
     if re.fullmatch(r"[0-9a-f]{24}",ref): params["ref"]=ref
     return params
 
+def ga4_measurement_id():
+    value=os.getenv("ACADEMY_GA4_MEASUREMENT_ID","").strip()
+    return value if os.getenv("ACADEMY_GA4_ENABLED")=="true" and re.fullmatch(r"G-[A-Z0-9]{4,20}",value) else ""
+
+ANALYTICS_COPY={
+    "en":("Optional Google Analytics","Allow usage measurement with Google Analytics cookies. Advertising personalization stays disabled. You can decline and still use the site.","Allow analytics","Decline / withdraw"),
+    "ru":("Необязательная аналитика Google","Разрешить измерение посещений с помощью cookies Google Analytics. Персонализация рекламы отключена. Отказ не ограничивает доступ к сайту.","Разрешить аналитику","Отказаться / отозвать"),
+    "uk":("Необов’язкова аналітика Google","Дозвольте вимірювання відвідувань за допомогою cookies Google Analytics. Персоналізацію реклами вимкнено. Відмова не обмежує доступ.","Дозволити аналітику","Відхилити / відкликати"),
+    "pl":("Opcjonalna analityka Google","Zezwól na pomiar odwiedzin za pomocą plików cookie Google Analytics. Personalizacja reklam jest wyłączona. Odmowa nie ogranicza dostępu.","Zezwól na analitykę","Odmów / wycofaj")
+}
+# No Google script or network requests before explicit opt-in on a public page.
+GA4_SCRIPT="""(function(){
+ const box=document.getElementById('optionalAnalytics'), id=box.dataset.measurement;
+ const yes=document.getElementById('allowAnalytics'), no=document.getElementById('denyAnalytics');
+ let loaded=false,allowed=false;
+ yes.onclick=function(){
+  if(allowed)return;
+  allowed=true;yes.disabled=true;window['ga-disable-'+id]=false;
+  window.dataLayer=window.dataLayer||[];window.gtag=function(){window.dataLayer.push(arguments)};
+  if(!loaded){
+   gtag('consent','default',{analytics_storage:'denied',ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});
+   gtag('consent','update',{analytics_storage:'granted',ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});
+   gtag('js',new Date());
+   gtag('config',id,{send_page_view:false,allow_google_signals:false,allow_ad_personalization_signals:false,page_location:location.origin+location.pathname,page_referrer:'',cookie_domain:'none'});
+   const script=document.createElement('script');script.async=true;script.src='https://www.googletagmanager.com/gtag/js?id='+encodeURIComponent(id);document.head.appendChild(script);loaded=true;
+  }else{gtag('consent','update',{analytics_storage:'granted'});}
+  gtag('event','page_view',{page_location:location.origin+location.pathname,page_referrer:''});
+ };
+ no.onclick=function(){
+  allowed=false;yes.disabled=false;window['ga-disable-'+id]=true;
+  if(loaded&&window.gtag)gtag('consent','update',{analytics_storage:'denied',ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'});
+  for(const entry of document.cookie.split(';')){
+   const name=entry.trim().split('=')[0];
+   if(/^_ga(?:_|$)/.test(name))document.cookie=name+'=; Max-Age=0; path=/; SameSite=Lax; Secure';
+  }
+ };
+})();"""
+
+def analytics_markup(lang,query,measurement):
+    # No third-party tag on referral links or URLs containing query parameters.
+    # First-party registration source attribution is still available.
+    if not measurement or query: return ""
+    title,description,allow,deny=ANALYTICS_COPY[lang]
+    return (f'<section id="optionalAnalytics" data-measurement="{measurement}" aria-label="{escape(title,quote=True)}">'
+            f'<h2>{escape(title)}</h2><p>{escape(description)}</p>'
+            f'<button type="button" id="allowAnalytics">{escape(allow)}</button> '
+            f'<button type="button" id="denyAnalytics">{escape(deny)}</button>'
+            '</section><script>'+GA4_SCRIPT+'</script>')
+
 def seo_document(path,query=None):
     query=query or {}
     params=landing_parameters(query)
@@ -183,7 +232,8 @@ def seo_document(path,query=None):
     suffix=("?"+urlencode(params)) if params else ""
     nav=" ".join(f'<a href="/learn/{l}{escape(suffix,quote=True)}" lang="{l}">{w[6]}</a>' for l,w in SEO_COPY.items())
     signup_query=escape(urlencode({"lang":lang,**params}),quote=True)
-    page=f'''<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{escape(title)} | Zer0Life Academy AI</title>{google_verification_tag()}<meta name="description" content="{escape(description,quote=True)}"><link rel="canonical" href="{SEO_ORIGIN}{path}">{alternates}<link rel="icon" href="/academy-icon.svg"><meta property="og:title" content="{escape(title,quote=True)} | Zer0Life Academy AI"><meta property="og:description" content="{escape(description,quote=True)}"><meta property="og:url" content="{SEO_ORIGIN}{path}"><meta property="og:type" content="website"><style>body{{margin:0;background:#0d0f19;color:#f5f4ff;font:18px/1.65 system-ui}}main,header,footer{{max-width:780px;margin:auto;padding:28px}}header{{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px}}a{{color:#c6b8ff}}nav a{{margin-right:12px}}h1{{font-size:clamp(34px,7vw,64px);line-height:1.13}}.cta{{display:inline-block;background:#b9a6ff;color:#141123;padding:12px 24px;border-radius:12px;font-weight:700;text-decoration:none}}small{{color:#bcb8d0}}</style></head><body><header><strong>ZER0LIFE ACADEMY AI</strong><nav>{nav}</nav></header><main><small>EARLY ACCESS</small><h1>{escape(title)}</h1><p>{escape(description)}</p><p>{escape(details)}</p><p><a class="cta" href="{APP_ORIGIN}/signup?{signup_query}">{escape(cta)}</a> &nbsp; <a href="{APP_ORIGIN}/dashboard?lang={lang}">{escape(login)}</a></p></main><footer><a href="{APP_ORIGIN}/legal">{escape(legal)}</a></footer></body></html>'''
+    analytics=analytics_markup(lang,query,ga4_measurement_id())
+    page=f'''<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{escape(title)} | Zer0Life Academy AI</title>{google_verification_tag()}<meta name="description" content="{escape(description,quote=True)}"><link rel="canonical" href="{SEO_ORIGIN}{path}">{alternates}<link rel="icon" href="/academy-icon.svg"><meta property="og:title" content="{escape(title,quote=True)} | Zer0Life Academy AI"><meta property="og:description" content="{escape(description,quote=True)}"><meta property="og:url" content="{SEO_ORIGIN}{path}"><meta property="og:type" content="website"><style>body{{margin:0;background:#0d0f19;color:#f5f4ff;font:18px/1.65 system-ui}}main,header,footer{{max-width:780px;margin:auto;padding:28px}}header{{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px}}a{{color:#c6b8ff}}nav a{{margin-right:12px}}h1{{font-size:clamp(34px,7vw,64px);line-height:1.13}}.cta{{display:inline-block;background:#b9a6ff;color:#141123;padding:12px 24px;border-radius:12px;font-weight:700;text-decoration:none}}small{{color:#bcb8d0}}</style></head><body><header><strong>ZER0LIFE ACADEMY AI</strong><nav>{nav}</nav></header><main><small>EARLY ACCESS</small><h1>{escape(title)}</h1><p>{escape(description)}</p><p>{escape(details)}</p><p><a class="cta" href="{APP_ORIGIN}/signup?{signup_query}">{escape(cta)}</a> &nbsp; <a href="{APP_ORIGIN}/dashboard?lang={lang}">{escape(login)}</a></p>{analytics}</main><footer><a href="{APP_ORIGIN}/legal">{escape(legal)}</a></footer></body></html>'''
     return "text/html; charset=utf-8",page.encode("utf-8")
 
 class Handler(BaseHTTPRequestHandler):
@@ -337,7 +387,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type",mime)
         self.send_header("Cache-Control","no-store" if query else "public, max-age=300")
-        self.send_header("Content-Security-Policy","default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        csp="default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+        if path in SEO_PATHS and not query and ga4_measurement_id():
+            digest=base64.b64encode(hashlib.sha256(GA4_SCRIPT.encode()).digest()).decode()
+            csp=csp.replace("img-src 'self';","img-src 'self' https://*.google-analytics.com;")
+            csp+="; script-src 'sha256-"+digest+"' https://www.googletagmanager.com; connect-src https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com"
+        self.send_header("Content-Security-Policy",csp)
         self.send_header("Content-Length",str(len(body)))
         self.end_headers()
         if self.command=="GET": self.wfile.write(body)
