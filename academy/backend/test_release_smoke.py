@@ -201,6 +201,31 @@ class ReleaseSmokeTests(unittest.TestCase):
                 self.assertNotIn(b'id="optionalAnalytics"',body)
                 self.assertNotIn("googletagmanager.com",headers["content-security-policy"])
 
+    @patch.dict(os.environ,{"ACADEMY_PUBLIC_DOMAIN_READY":"false"})
+    def test_zrl_presale_navigation(self):
+        for route in ("/","/dashboard?lang=ru","/dashboard?view=classic&lang=pl"):
+            code,headers,body=self.request(route)
+            self.assertEqual(code,200)
+            self.assertIn(b'id="zrlPresaleLink"',body)
+            self.assertIn(b'href="/zrl-presale?lang=',body)
+        for lang in ("en","ru","uk","pl"):
+            code,headers,body=self.request("/zrl-presale?lang="+lang)
+            self.assertEqual(code,200)
+            self.assertIn(('lang="'+lang+'"').encode(),body)
+            self.assertIn(b'href="https://zer0lifelabs.com/"',body)
+            self.assertIn("noindex",headers["x-robots-tag"])
+            self.assertIn("form-action 'none'",headers["content-security-policy"])
+            self.assertEqual(headers["cache-control"],"no-store")
+            self.assertNotIn(b"<form",body)
+            self.assertNotIn(b"<script",body)
+            code,_,body=self.request("/zrl-presale?lang="+lang,"HEAD")
+            self.assertEqual((code,body),(200,b""))
+        code,_,body=self.request("/zrl-presale","POST",b"{}")
+        self.assertEqual(code,405)
+        code,_,body=self.request("/sitemap.xml")
+        self.assertEqual(code,200)
+        self.assertNotIn(b"zrl-presale",body)
+
     def test_private_pages_and_assets(self):
         for path,script in PRIVATE.items():
             with self.subTest(page=path):
