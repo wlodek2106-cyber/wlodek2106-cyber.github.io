@@ -123,6 +123,30 @@ class BoundedHTTPServer(ThreadingHTTPServer):
         finally:
             self.slots.release()
 
+# Public, static discovery pages; the authenticated application stays separate.
+SEO_ORIGIN="https://zer0life-academy.onrender.com"
+SEO_COPY={
+    "en":("Learn AI from zero","Practical AI training in four languages. Start with a free first day.","Explore AI agents, digital humans, film production, website and app development, and freelance skills. The curriculum covers up to 45 days, depending on your plan.","Start free","Sign in","Terms and privacy","EN"),
+    "ru":("Освой искусственный интеллект с нуля","Практическое обучение ИИ на четырёх языках. Первый день бесплатно.","Изучай AI-агентов, цифровых персонажей, создание фильмов, сайтов и приложений, навыки фриланса. Программа до 45 дней в зависимости от пакета.","Начать бесплатно","Войти","Условия и конфиденциальность","RU"),
+    "uk":("Опануй штучний інтелект з нуля","Практичне навчання ШІ чотирма мовами. Перший день безкоштовно.","Вивчай AI-агентів, цифрових персонажів, створення фільмів, сайтів і застосунків, навички фрилансу. Програма до 45 днів залежно від пакета.","Почати безкоштовно","Увійти","Умови та конфіденційність","UK"),
+    "pl":("Naucz się sztucznej inteligencji od podstaw","Praktyczna nauka AI w czterech językach. Pierwszy dzień za darmo.","Poznaj agentów AI, cyfrowe postacie, produkcję filmową, tworzenie stron i aplikacji oraz freelancing. Program trwa do 45 dni w zależności od pakietu.","Zacznij bezpłatnie","Zaloguj się","Warunki i prywatność","PL")
+}
+SEO_PATHS={"/learn/"+lang for lang in SEO_COPY}
+SEO_RESOURCES=SEO_PATHS|{"/robots.txt","/sitemap.xml"}
+def seo_document(path):
+    if path=="/robots.txt":
+        return "text/plain; charset=utf-8",("User-agent: *\\nAllow: /\\nSitemap: "+SEO_ORIGIN+"/sitemap.xml\\n").encode()
+    if path=="/sitemap.xml":
+        urls="".join("<url><loc>"+SEO_ORIGIN+"/learn/"+lang+"</loc></url>" for lang in SEO_COPY)
+        return "application/xml; charset=utf-8",('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+urls+"</urlset>").encode()
+    lang=path.rsplit("/",1)[1]
+    title,description,details,cta,login,legal,_=SEO_COPY[lang]
+    alternates="".join(f'<link rel="alternate" hreflang="{l}" href="{SEO_ORIGIN}/learn/{l}">' for l in SEO_COPY)
+    alternates+=f'<link rel="alternate" hreflang="x-default" href="{SEO_ORIGIN}/learn/en">'
+    nav=" ".join(f'<a href="/learn/{l}" lang="{l}">{w[6]}</a>' for l,w in SEO_COPY.items())
+    page=f'''<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{escape(title)} | Zer0Life Academy AI</title><meta name="description" content="{escape(description,quote=True)}"><link rel="canonical" href="{SEO_ORIGIN}{path}">{alternates}<link rel="icon" href="/academy-icon.svg"><meta property="og:title" content="{escape(title,quote=True)} | Zer0Life Academy AI"><meta property="og:description" content="{escape(description,quote=True)}"><meta property="og:url" content="{SEO_ORIGIN}{path}"><meta property="og:type" content="website"><style>body{{margin:0;background:#0d0f19;color:#f5f4ff;font:18px/1.65 system-ui}}main,header,footer{{max-width:780px;margin:auto;padding:28px}}header{{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px}}a{{color:#c6b8ff}}nav a{{margin-right:12px}}h1{{font-size:clamp(34px,7vw,64px);line-height:1.13}}.cta{{display:inline-block;background:#b9a6ff;color:#141123;padding:12px 24px;border-radius:12px;font-weight:700;text-decoration:none}}small{{color:#bcb8d0}}</style></head><body><header><strong>ZER0LIFE ACADEMY AI</strong><nav>{nav}</nav></header><main><small>EARLY ACCESS</small><h1>{escape(title)}</h1><p>{escape(description)}</p><p>{escape(details)}</p><p><a class="cta" href="/signup?lang={lang}">{escape(cta)}</a> &nbsp; <a href="/dashboard?lang={lang}">{escape(login)}</a></p></main><footer><a href="/legal">{escape(legal)}</a></footer></body></html>'''
+    return "text/html; charset=utf-8",page.encode("utf-8")
+
 class Handler(BaseHTTPRequestHandler):
     timeout=15
     def send_response(self,code,message=None):
@@ -134,6 +158,11 @@ class Handler(BaseHTTPRequestHandler):
         # Do not put query strings, referral codes or supplied path data in logs.
         self.log_message("request %s %s",self.command,code)
     def end_headers(self):
+        # Only dedicated public discovery pages may be indexed. Robots is not access control.
+        try: public=urlsplit(self.path).path in SEO_RESOURCES
+        except ValueError: public=False
+        if not public and not any(h.startswith(b'X-Robots-Tag:') for h in self._headers_buffer):
+            self.send_header("X-Robots-Tag","noindex, nofollow")
         self.send_header("X-Content-Type-Options","nosniff")
         self.send_header("Referrer-Policy","no-referrer")
         self.send_header("X-Frame-Options","DENY")
@@ -239,11 +268,22 @@ class Handler(BaseHTTPRequestHandler):
         if status==201 and data.get("id"):
             return self.signup_page(params,created=True,status=201)
         return self.signup_page(params,data.get("code") or ("service" if status>=500 else "registration_unavailable"),status=status)
+    def seo_page(self,path):
+        mime,body=seo_document(path)
+        self.send_response(200)
+        self.send_header("Content-Type",mime)
+        self.send_header("Cache-Control","public, max-age=300")
+        self.send_header("Content-Security-Policy","default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        self.send_header("Content-Length",str(len(body)))
+        self.end_headers()
+        if self.command=="GET": self.wfile.write(body)
     def handle_api(self):
         try: path=urlsplit(self.path).path
         except ValueError: return self.respond(400,{"error":"Invalid path"})
         if not self.server.startup_ready:
             return self.startup_response(path)
+        if self.command=="GET" and path in SEO_RESOURCES:
+            return self.seo_page(path)
         if path=="/signup" and self.command in ("GET","POST"):
             return self.signup()
         assets={"/academy-aurora.css":("academy-aurora.css","text/css; charset=utf-8"),"/academy-aurora.js":("academy-aurora.js","application/javascript; charset=utf-8"),"/academy-shell.css":("academy-shell.css","text/css; charset=utf-8"),"/academy-shell.js":("academy-shell.js","application/javascript; charset=utf-8"),"/support.js":("support.js","application/javascript; charset=utf-8"),"/module-auth.js":("module-auth.js","application/javascript; charset=utf-8"),"/command-center.js":("command-center.js","application/javascript; charset=utf-8"),"/agency.js":("agency.js","application/javascript; charset=utf-8"),"/creator-analytics.js":("creator-analytics.js","application/javascript; charset=utf-8"),"/client-portal.js":("client-portal.js","application/javascript; charset=utf-8"),"/production-cost.js":("production-cost.js","application/javascript; charset=utf-8"),"/graduate-showcase.js":("graduate-showcase.js","application/javascript; charset=utf-8"),"/local-ai-engine.py":("local-ai-engine.py","application/octet-stream"),"/veyra-lab.js":("veyra-lab.js","application/javascript; charset=utf-8"),"/openmvs-lab.js":("openmvs-lab.js","application/javascript; charset=utf-8"),"/openmvs-runner.py":("openmvs-runner.py","application/octet-stream"),"/openmotion-lab.js":("openmotion-lab.js","application/javascript; charset=utf-8"),"/marketplace-preview.js":("marketplace-preview.js","application/javascript; charset=utf-8"),"/hire.js":("hire.js","application/javascript; charset=utf-8"),"/marketplace.js":("marketplace.js","application/javascript; charset=utf-8"),"/ai-workspace.js":("ai-workspace.js","application/javascript; charset=utf-8"),"/automation-studio.js":("automation-studio.js","application/javascript; charset=utf-8"),"/website-builder.js":("website-builder.js","application/javascript; charset=utf-8"),"/music-studio.js":("music-studio.js","application/javascript; charset=utf-8"),"/animation-studio.js":("animation-studio.js","application/javascript; charset=utf-8"),"/design-studio.js":("design-studio.js","application/javascript; charset=utf-8"),"/voice-studio.js":("voice-studio.js","application/javascript; charset=utf-8"),"/local-media.js":("local-media.js","application/javascript; charset=utf-8"),"/creator-suite.js":("creator-suite.js","application/javascript; charset=utf-8"),"/free-ai.js":("free-ai.js","application/javascript; charset=utf-8"),"/manifest.webmanifest":("manifest.webmanifest","application/manifest+json"),"/academy-icon.svg":("academy-icon.svg","image/svg+xml"),"/academy-sw.js":("academy-sw.js","application/javascript")}
@@ -357,7 +397,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(400)
             self.end_headers()
             return
-        if not self.server.startup_ready and path=="/health":
+        if self.server.startup_ready and path in SEO_RESOURCES:
+            return self.seo_page(path)
+        if not self.server.startup_ready and (path=="/health" or path in SEO_RESOURCES):
             self.send_response(503)
             self.send_header("Retry-After","8")
             self.end_headers()
