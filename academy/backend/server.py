@@ -124,7 +124,11 @@ class BoundedHTTPServer(ThreadingHTTPServer):
             self.slots.release()
 
 # Public, static discovery pages; the authenticated application stays separate.
-SEO_ORIGIN="https://zer0life-academy.onrender.com"
+APP_ORIGIN="https://zer0life-academy.onrender.com"
+MARKETING_ORIGIN="https://academy.zer0lifelabs.com"
+def seo_origin():
+    # Enable only after the owner has verified DNS and HTTPS in Render.
+    return MARKETING_ORIGIN if os.getenv("ACADEMY_PUBLIC_DOMAIN_READY")=="true" else APP_ORIGIN
 SEO_COPY={
     "en":("Learn AI from zero","Practical AI training in four languages. Start with a free first day.","Explore AI agents, digital humans, film production, website and app development, and freelance skills. The curriculum covers up to 45 days, depending on your plan.","Start free","Sign in","Terms and privacy","EN"),
     "ru":("Освой искусственный интеллект с нуля","Практическое обучение ИИ на четырёх языках. Первый день бесплатно.","Изучай AI-агентов, цифровых персонажей, создание фильмов, сайтов и приложений, навыки фриланса. Программа до 45 дней в зависимости от пакета.","Начать бесплатно","Войти","Условия и конфиденциальность","RU"),
@@ -134,6 +138,7 @@ SEO_COPY={
 SEO_PATHS={"/learn/"+lang for lang in SEO_COPY}
 SEO_RESOURCES=SEO_PATHS|{"/robots.txt","/sitemap.xml"}
 def seo_document(path):
+    SEO_ORIGIN=seo_origin()
     if path=="/robots.txt":
         return "text/plain; charset=utf-8",("User-agent: *\\nAllow: /\\nSitemap: "+SEO_ORIGIN+"/sitemap.xml\\n").encode()
     if path=="/sitemap.xml":
@@ -144,7 +149,7 @@ def seo_document(path):
     alternates="".join(f'<link rel="alternate" hreflang="{l}" href="{SEO_ORIGIN}/learn/{l}">' for l in SEO_COPY)
     alternates+=f'<link rel="alternate" hreflang="x-default" href="{SEO_ORIGIN}/learn/en">'
     nav=" ".join(f'<a href="/learn/{l}" lang="{l}">{w[6]}</a>' for l,w in SEO_COPY.items())
-    page=f'''<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{escape(title)} | Zer0Life Academy AI</title><meta name="description" content="{escape(description,quote=True)}"><link rel="canonical" href="{SEO_ORIGIN}{path}">{alternates}<link rel="icon" href="/academy-icon.svg"><meta property="og:title" content="{escape(title,quote=True)} | Zer0Life Academy AI"><meta property="og:description" content="{escape(description,quote=True)}"><meta property="og:url" content="{SEO_ORIGIN}{path}"><meta property="og:type" content="website"><style>body{{margin:0;background:#0d0f19;color:#f5f4ff;font:18px/1.65 system-ui}}main,header,footer{{max-width:780px;margin:auto;padding:28px}}header{{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px}}a{{color:#c6b8ff}}nav a{{margin-right:12px}}h1{{font-size:clamp(34px,7vw,64px);line-height:1.13}}.cta{{display:inline-block;background:#b9a6ff;color:#141123;padding:12px 24px;border-radius:12px;font-weight:700;text-decoration:none}}small{{color:#bcb8d0}}</style></head><body><header><strong>ZER0LIFE ACADEMY AI</strong><nav>{nav}</nav></header><main><small>EARLY ACCESS</small><h1>{escape(title)}</h1><p>{escape(description)}</p><p>{escape(details)}</p><p><a class="cta" href="/signup?lang={lang}">{escape(cta)}</a> &nbsp; <a href="/dashboard?lang={lang}">{escape(login)}</a></p></main><footer><a href="/legal">{escape(legal)}</a></footer></body></html>'''
+    page=f'''<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{escape(title)} | Zer0Life Academy AI</title><meta name="description" content="{escape(description,quote=True)}"><link rel="canonical" href="{SEO_ORIGIN}{path}">{alternates}<link rel="icon" href="/academy-icon.svg"><meta property="og:title" content="{escape(title,quote=True)} | Zer0Life Academy AI"><meta property="og:description" content="{escape(description,quote=True)}"><meta property="og:url" content="{SEO_ORIGIN}{path}"><meta property="og:type" content="website"><style>body{{margin:0;background:#0d0f19;color:#f5f4ff;font:18px/1.65 system-ui}}main,header,footer{{max-width:780px;margin:auto;padding:28px}}header{{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px}}a{{color:#c6b8ff}}nav a{{margin-right:12px}}h1{{font-size:clamp(34px,7vw,64px);line-height:1.13}}.cta{{display:inline-block;background:#b9a6ff;color:#141123;padding:12px 24px;border-radius:12px;font-weight:700;text-decoration:none}}small{{color:#bcb8d0}}</style></head><body><header><strong>ZER0LIFE ACADEMY AI</strong><nav>{nav}</nav></header><main><small>EARLY ACCESS</small><h1>{escape(title)}</h1><p>{escape(description)}</p><p>{escape(details)}</p><p><a class="cta" href="{APP_ORIGIN}/signup?lang={lang}">{escape(cta)}</a> &nbsp; <a href="{APP_ORIGIN}/dashboard?lang={lang}">{escape(login)}</a></p></main><footer><a href="{APP_ORIGIN}/legal">{escape(legal)}</a></footer></body></html>'''
     return "text/html; charset=utf-8",page.encode("utf-8")
 
 class Handler(BaseHTTPRequestHandler):
@@ -268,6 +273,27 @@ class Handler(BaseHTTPRequestHandler):
         if status==201 and data.get("id"):
             return self.signup_page(params,created=True,status=201)
         return self.signup_page(params,data.get("code") or ("service" if status>=500 else "registration_unavailable"),status=status)
+    def marketing_host(self,path):
+        """Keep auth, API and passkeys on their original origin."""
+        host=self.headers.get("Host","").lower()
+        if seo_origin()!=MARKETING_ORIGIN or host not in ("academy.zer0lifelabs.com","academy.zer0lifelabs.com:443"):
+            return False
+        if self.command in ("GET","HEAD") and path in SEO_RESOURCES|{"/academy-icon.svg"}:
+            return False
+        if self.command in ("GET","HEAD") and path=="/":
+            lang=parse_qs(urlsplit(self.path).query).get("lang",["en"])[0]
+            if lang not in SEO_COPY: lang="en"
+            self.send_response(302)
+            self.send_header("Location","/learn/"+lang)
+        elif self.command in ("GET","HEAD") and path in ("/dashboard","/signup","/legal"):
+            self.send_response(302)
+            self.send_header("Location",APP_ORIGIN+path)
+        else:
+            self.send_response(404)
+        self.send_header("Cache-Control","no-store")
+        self.send_header("Content-Length","0")
+        self.end_headers()
+        return True
     def seo_page(self,path):
         mime,body=seo_document(path)
         self.send_response(200)
@@ -282,6 +308,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError: return self.respond(400,{"error":"Invalid path"})
         if not self.server.startup_ready:
             return self.startup_response(path)
+        if self.marketing_host(path): return
         if self.command=="GET" and path in SEO_RESOURCES:
             return self.seo_page(path)
         if path=="/signup" and self.command in ("GET","POST"):
@@ -395,6 +422,14 @@ class Handler(BaseHTTPRequestHandler):
         try: path=urlsplit(self.path).path
         except ValueError:
             self.send_response(400)
+            self.end_headers()
+            return
+        if self.server.startup_ready and self.marketing_host(path): return
+        if self.server.startup_ready and path=="/academy-icon.svg":
+            body=Path(__file__).with_name("academy-icon.svg").read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type","image/svg+xml")
+            self.send_header("Content-Length",str(len(body)))
             self.end_headers()
             return
         if self.server.startup_ready and path in SEO_RESOURCES:
