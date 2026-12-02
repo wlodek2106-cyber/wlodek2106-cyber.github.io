@@ -53,6 +53,7 @@ class ReleaseSmokeTests(unittest.TestCase):
         finally:
             conn.close()
 
+    @patch.dict(os.environ,{"ACADEMY_PUBLIC_DOMAIN_READY":"false"})
     def test_public_discovery_and_indexing(self):
         import xml.etree.ElementTree as ET
         origin="https://zer0life-academy.onrender.com"
@@ -82,6 +83,33 @@ class ReleaseSmokeTests(unittest.TestCase):
             code,headers,body=self.request(path)
             self.assertEqual(code,200)
             self.assertIn("noindex",headers["x-robots-tag"])
+
+    @patch.dict(os.environ,{"ACADEMY_PUBLIC_DOMAIN_READY":"true"})
+    def test_optional_marketing_domain(self):
+        public="https://academy.zer0lifelabs.com"
+        app="https://zer0life-academy.onrender.com"
+        host={"Host":"academy.zer0lifelabs.com"}
+        code,headers,body=self.request("/?lang=pl",headers=host)
+        self.assertEqual((code,headers["location"],body),(302,"/learn/pl",b""))
+        code,headers,body=self.request("/learn/pl",headers=host)
+        self.assertEqual(code,200)
+        self.assertIn((public+"/learn/pl").encode(),body)
+        self.assertIn((app+"/signup?lang=pl").encode(),body)
+        self.assertIn((app+"/dashboard?lang=pl").encode(),body)
+        code,headers,body=self.request("/sitemap.xml",headers=host)
+        self.assertEqual(code,200)
+        self.assertIn((public+"/learn/en").encode(),body)
+        self.assertNotIn(app.encode(),body)
+        for route in ("/signup","/dashboard","/legal"):
+            code,headers,body=self.request(route,headers=host)
+            self.assertEqual((code,headers["location"],body),(302,app+route,b""))
+        for route in ("/admin/launch-control","/exams/start","/register"):
+            code,headers,body=self.request(route,"POST",b"{}",host)
+            self.assertEqual((code,body),(404,b""))
+        code,headers,body=self.request("/dashboard",headers={"Host":"zer0life-academy.onrender.com"})
+        self.assertEqual(code,200)
+        code,headers,body=self.request("/learn/en","HEAD",headers=host)
+        self.assertEqual((code,body),(200,b""))
 
     def test_private_pages_and_assets(self):
         for path,script in PRIVATE.items():
