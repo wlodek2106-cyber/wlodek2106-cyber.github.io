@@ -144,6 +144,17 @@ def google_verification_tag():
         return ""
     return '<meta name="google-site-verification" content="'+token+'">'
     
+def explicit_dashboard_document(body, verification=""):
+    """Emit real head/body boundaries before the first visible dashboard element."""
+    opening=b'<html lang="en">'
+    if not body.startswith(b'<!doctype html>'+opening):
+        raise RuntimeError("Unexpected dashboard document opening")
+    head,marker,rest=body.partition(b"<header>")
+    if not marker or b"</style>" not in head:
+        raise RuntimeError("Unexpected dashboard head boundary")
+    head=head.replace(opening,opening+b"<head>"+verification.encode("ascii"),1)
+    return head+b"</head><body>"+marker+rest.removesuffix(b"</html>")+b"</body></html>"
+
 def seo_document(path):
     SEO_ORIGIN=seo_origin()
     if path=="/robots.txt":
@@ -192,14 +203,15 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
     def startup_response(self,path):
         if self.command=="GET" and path in ("/","/dashboard"):
-            body=('<!doctype html><html lang="en"><meta charset="utf-8">'
+            body=('<!doctype html><html lang="en"><head><meta charset="utf-8">'+
+                  (google_verification_tag() if path=="/" else "")+
                   '<meta name="viewport" content="width=device-width,initial-scale=1">'
                   '<meta http-equiv="refresh" content="8"><title>Zer0Life Academy</title>'
                   '<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#151121;color:#f0e7ff;font:16px system-ui}main{max-width:460px;padding:28px}h1{font-size:26px}p{line-height:1.6}a{color:#ccb2ff}small{color:#c2b2dd}</style>'
-                  '<main><small>ZER0LIFE / ACADEMY</small><h1>Starting Academy</h1>'
+                  '</head><body><main><small>ZER0LIFE / ACADEMY</small><h1>Starting Academy</h1>'
                   '<p>Сервер запускается и проверяет безопасность. Страница обновится автоматически.</p>'
                   '<p>The server is starting and checking readiness. This page refreshes automatically.</p>'
-                  '<a href="/dashboard?view=classic">Classic mode / Без 3D</a></main></html>').encode("utf-8")
+                  '<a href="/dashboard?view=classic">Classic mode / Без 3D</a></main></body></html>').encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type","text/html; charset=utf-8")
             self.send_header("Cache-Control","no-store")
@@ -357,11 +369,9 @@ class Handler(BaseHTTPRequestHandler):
                 recovery=(b'<p id="zRecoveryLink" style="text-align:center;font-size:12px;opacity:.78"><a href="/dashboard">Modern interface</a></p>' if classic else
                           b'<p id="zRecoveryLink" style="text-align:center;font-size:12px;opacity:.78"><a href="/dashboard?view=classic">Display options</a></p>')
                 body=body.replace(b'</noscript></section><p style="text-align:center">',b'</noscript></section>'+recovery+b'<p style="text-align:center">',1)
-            if path=="/":
-                tag=google_verification_tag()
-                if tag:
-                    body=body.replace(b"</title>",b"</title>"+tag.encode("ascii"),1)
             if path in AURORA_PAGES and not classic: body=aurora_shell(body)
+            if path in ("/","/dashboard"):
+                body=explicit_dashboard_document(body,google_verification_tag() if path=="/" else "")
             self.send_response(200)
             self.send_header("Content-Type","text/html; charset=utf-8")
             if path in ("/","/dashboard"):
