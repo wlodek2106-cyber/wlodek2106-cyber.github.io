@@ -438,9 +438,12 @@ class ReleaseSmokeTests(unittest.TestCase):
         self.assertNotIn(b"<script",body)
         self.assertEqual(h["cache-control"],"no-store")
         self.assertIn("form-action 'self'",h["content-security-policy"])
-        code,_,body=self.request("/dashboard?lang=ru&ref="+referral)
+        self.assertEqual(h["referrer-policy"],"same-origin")
+        code,h,body=self.request("/dashboard?lang=ru&ref="+referral)
         self.assertEqual(code,200)
+        self.assertEqual(h["referrer-policy"],"no-referrer")
         self.assertIn(b'/signup?lang=ru&amp;ref='+referral.encode(),body)
+        self.assertIn(b'aria-describedby="loginRecoveryHint"',body)
         def post(data,custom=None):
             return self.request("/signup","POST",urlencode(data).encode(),headers if custom is None else custom)
         with patch.dict(os.environ,{"ACADEMY_DATABASE_URL":"mock","ACADEMY_REGISTRATION_ENABLED":"false"}),patch.object(api,"ready",return_value=True),patch.object(api,"register",return_value=7001) as register:

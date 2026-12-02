@@ -22,13 +22,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Install test dependencies
+        run: python -m pip install -r academy/backend/requirements.txt
       - name: Python compilation and unit tests
         run: |
           bash -n academy/ops/backup.sh
           bash -n academy/ops/verify_restore.sh
           python -m compileall -q academy/backend
           cd academy/backend
-          python -m unittest -v test_progression test_http_boundary
+          python -m unittest -v test_progression test_http_boundary test_release_smoke.ReleaseSmokeTests.test_native_signup_http_contract
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

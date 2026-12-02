@@ -270,7 +270,8 @@ class Handler(BaseHTTPRequestHandler):
         if not public and not any(h.startswith(b'X-Robots-Tag:') for h in self._headers_buffer):
             self.send_header("X-Robots-Tag","noindex, nofollow")
         self.send_header("X-Content-Type-Options","nosniff")
-        self.send_header("Referrer-Policy","no-referrer")
+        if not any(h.lower().startswith(b"referrer-policy:") for h in self._headers_buffer):
+            self.send_header("Referrer-Policy","no-referrer")
         self.send_header("X-Frame-Options","DENY")
         self.send_header("Permissions-Policy","geolocation=(), camera=(), microphone=(), payment=(), usb=()")
         super().end_headers()
@@ -333,6 +334,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type","text/html; charset=utf-8")
         self.send_header("Cache-Control","no-store")
+        # Native same-origin POSTs need a non-opaque Origin. Do not send a referrer off-site.
+        self.send_header("Referrer-Policy","same-origin")
         self.send_header("Content-Security-Policy","default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
         self.send_header("Content-Length",str(len(body)))
         self.end_headers()
@@ -347,7 +350,7 @@ class Handler(BaseHTTPRequestHandler):
                 "campaign_source":landing_parameters(q).get("campaign",""),
                 "hire_source":(get("src") if get("src") in sources else "direct") if get("module")=="jobs" and get("intent")=="post" else ""})
         # Same-origin, bounded native POST; reuse the existing validation, release gate and rate limit.
-        if self.headers.get("Origin")!="https://zer0life-academy.onrender.com" and not (not self.headers.get("Origin") and self.headers.get("Sec-Fetch-Site")=="same-origin"):
+        if self.headers.get("Origin")!=APP_ORIGIN and not (not self.headers.get("Origin") and self.headers.get("Sec-Fetch-Site")=="same-origin"):
             return self.signup_page({}, "service",status=403)
         if self.headers.get("Transfer-Encoding") or len(self.headers.get_all("Content-Length",[]))!=1 or self.headers.get_content_type()!="application/x-www-form-urlencoded":
             return self.signup_page({},"service",status=400)
