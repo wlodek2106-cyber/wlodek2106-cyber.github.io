@@ -183,6 +183,19 @@ function ownerPanel(root){
  item(2,flag(m.registration_open));item(3,flag(m.course_checkout_configured));item(4,flag(m.marketplace.enabled));
  item(5,m.remote_ai_roles.join(", ")||l[17]);item(6,l[16]);item(7,flag(m.certificate_email_configured));
  item(8,q.provider_accepted);item(9,q.pending);item(10,q.support_required);item(11,d.open_support);item(12,d.urgent_incidents);item(13,l[d.integrity_pass?18:19]);
+ const labels=({
+ en:["External integrations · configuration only","Student email recovery","SOL checkout","Google verification tag","Google Analytics","Custom domain","Legal documents: draft, approval required","Recorded USDC payments","Recorded SOL payments","Verified owner SOL tests","These counts do not constitute commercial release approval."],
+ ru:["Внешние интеграции · только конфигурация","Восстановление по email","Оплата SOL","Тег подтверждения Google","Google Analytics","Собственный домен","Юридические документы: черновик, требуется утверждение","Записанные оплаты USDC","Записанные оплаты SOL","Подтверждённые SOL-тесты владельца","Эти данные не являются разрешением на коммерческий запуск."],
+ uk:["Зовнішні інтеграції · лише конфігурація","Відновлення через email","Оплата SOL","Тег підтвердження Google","Google Analytics","Власний домен","Юридичні документи: чернетка, потрібне затвердження","Записані оплати USDC","Записані оплати SOL","Підтверджені SOL-тести власника","Ці дані не є дозволом на комерційний запуск."],
+ pl:["Integracje zewnętrzne · tylko konfiguracja","Odzyskiwanie przez e-mail","Płatności SOL","Tag weryfikacyjny Google","Google Analytics","Własna domena","Dokumenty prawne: projekt, wymaga zatwierdzenia","Zapisane płatności USDC","Zapisane płatności SOL","Potwierdzone testy SOL właściciela","Te dane nie stanowią zgody na uruchomienie sprzedaży."]
+ })[$("lang").value];
+ add(s,"h3",labels[0]);
+ for(const [i,key] of [[1,"account_recovery_configured"],[2,"sol_checkout_ready"],[3,"google_verification_tag_configured"],[4,"ga4_configured"],[5,"custom_domain_configured"]]){
+   add(s,"p",labels[i]+": "+(typeof m[key]==="boolean"?flag(m[key]):"—"));
+ }
+ if(m.legal_draft===true)add(s,"p",labels[6]);
+ if(d.payment_evidence)for(const [i,key] of [[7,"recorded_usdc"],[8,"recorded_sol"],[9,"verified_owner_pilots"]])add(s,"p",labels[i]+": "+String(d.payment_evidence[key]));
+ add(s,"p",labels[10]);
  add(s,"h3",l[23]);for(const blocker of m.marketplace.blockers)add(s,"p",blocker.replaceAll("_"," "));
  solDiagnosticPanel(s);
  solPilotPanel(s);walletDiscoveryPanel(s);
