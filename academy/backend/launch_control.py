@@ -18,6 +18,9 @@ def module_configuration():
     from ai_models import status
     from certificate_mail import configured
     from marketplace_release import readiness
+    from account_recovery import configured as recovery_configured
+    from checkout import sol_issuance_ready
+    from server import ga4_measurement_id,google_verification_tag,seo_origin,MARKETING_ORIGIN
     return {
         "registration_open":os.getenv("ACADEMY_REGISTRATION_ENABLED")=="true",
         "course_checkout_configured":all(os.getenv(k)=="true" for k in ("ACADEMY_CHECKOUT_READY","ACADEMY_PAYMENTS_ENABLED")),
@@ -25,6 +28,12 @@ def module_configuration():
         "remote_ai_roles":[r["role"] for r in status() if r["available"]],
         "local_ai_requires_device_check":True,
         "certificate_email_configured":configured(),
+        "account_recovery_configured":recovery_configured(),
+        "sol_checkout_ready":sol_issuance_ready(),
+        "google_verification_tag_configured":bool(google_verification_tag()),
+        "ga4_configured":bool(ga4_measurement_id()),
+        "custom_domain_configured":seo_origin()==MARKETING_ORIGIN,
+        "legal_draft":True,
         "external_services_verified":False,
     }
 
@@ -35,6 +44,15 @@ def certificate_queue(cur):
         FROM certificate_email_outbox""")
     accepted,pending,attention=cur.fetchone()
     return {"provider_accepted":accepted,"pending":pending,"support_required":attention,"delivery_verified":False}
+
+def payment_evidence(cur):
+    # Stored finalized payment records are evidence, not proof of an independent live test.
+    cur.execute("""SELECT count(*) FILTER(WHERE asset='USDC' AND paid_at IS NOT NULL AND signature IS NOT NULL),
+        count(*) FILTER(WHERE asset='SOL' AND paid_at IS NOT NULL AND signature IS NOT NULL)
+        FROM payment_invoices""")
+    usdc,sol=cur.fetchone()
+    cur.execute("SELECT count(*) FROM sol_owner_pilot WHERE verified_at IS NOT NULL")
+    return {"recorded_usdc":usdc,"recorded_sol":sol,"verified_owner_pilots":cur.fetchone()[0]}
 
 def collect(cur):
     from security_center import inspect
@@ -57,7 +75,7 @@ def collect(cur):
         "integrity":diag["checks"],"launch":launch,"checkout_configured":checkout,
         "incidents":incidents,"urgent_incidents":urgent,"open_support":support,
         "module_configuration":module_configuration(),"certificate_queue":certificate_queue(cur),
-        "live_payment_tested":False,"commercial_approved":False,"read_only":True}
+        "payment_evidence":payment_evidence(cur),"live_payment_tested":False,"commercial_approved":False,"read_only":True}
 
 def report(token):
     from partners import owner
