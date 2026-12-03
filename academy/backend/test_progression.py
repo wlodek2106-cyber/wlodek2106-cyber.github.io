@@ -241,6 +241,38 @@ class ProgressTests(unittest.TestCase):
         cur=Mock()
         cur.fetchone.return_value=(2,3,4)
         self.assertEqual(certificate_queue(cur),{"provider_accepted":2,"pending":3,"support_required":4,"delivery_verified":False})
+    def test_payment_evidence_read_only(self):
+        from launch_control import payment_evidence
+        from unittest.mock import Mock,patch
+        cur=Mock()
+        cur.fetchone.side_effect=[(2,1),(0,)]
+        self.assertEqual(payment_evidence(cur),{"recorded_usdc":2,"recorded_sol":1,"verified_owner_pilots":0})
+        self.assertEqual(cur.execute.call_count,2)
+        for call in cur.execute.call_args_list:
+            self.assertTrue(call.args[0].lstrip().startswith("SELECT"))
+        from launch_control import module_configuration
+        with patch.dict("os.environ",{"ACADEMY_GOOGLE_SITE_VERIFICATION":"test_public_token","ACADEMY_GA4_ENABLED":"false","ACADEMY_PUBLIC_DOMAIN_READY":"false","ACADEMY_RECOVERY_ENABLED":"false"}):
+            result=module_configuration()
+        self.assertTrue(result["google_verification_tag_configured"])
+        self.assertFalse(result["ga4_configured"])
+        self.assertFalse(result["custom_domain_configured"])
+        self.assertFalse(result["sol_checkout_ready"])
+        self.assertFalse(result["account_recovery_configured"])
+        self.assertTrue(result["legal_draft"])
+        self.assertNotIn("test_public_token",str(result))
+
+    def test_legal_draft_lists_four_actual_tiers(self):
+        from pathlib import Path
+        from payment_policy import PRICES
+        html=Path(__file__).with_name("legal.html").read_text()
+        expected=" / ".join(str(x) for x in PRICES.values())+" USDC"
+        self.assertEqual(html.count(expected),4)
+        self.assertIn("Draft 0.2",html)
+        self.assertIn("VIP and Elite: 45.",html)
+        self.assertIn("VIP и Elite — 45.",html)
+        self.assertIn("VIP і Elite: 45.",html)
+        self.assertIn("VIP i Elite: 45.",html)
+
     def test_recovery_checklist_validation(self):
         from recovery_assistant import validate,CHECKS
         good={k:True for k in CHECKS}
