@@ -1,5 +1,6 @@
 import hashlib
 import unittest
+from unittest.mock import patch
 from security import hash_password, verify_password, needs_rehash, new_session, session_digest
 
 class PasswordSecurityTests(unittest.TestCase):
@@ -11,6 +12,7 @@ class PasswordSecurityTests(unittest.TestCase):
         self.assertFalse(verify_password("incorrect", legacy))
         self.assertTrue(needs_rehash(legacy))
 
+    @patch.dict('os.environ', {'ACADEMY_SECURITY_WRITE_V2':'true'})
     def test_current_hash(self):
         password = "test-only-password"
         first, second = hash_password(password), hash_password(password)
@@ -18,6 +20,12 @@ class PasswordSecurityTests(unittest.TestCase):
         self.assertFalse(needs_rehash(first))
         self.assertTrue(verify_password(password, first))
         self.assertFalse(verify_password("incorrect", first))
+
+    @patch.dict('os.environ', {'ACADEMY_SECURITY_WRITE_V2':'false'})
+    def test_staged_writes(self):
+        password='test-only-password'
+        self.assertTrue(needs_rehash(hash_password(password)))
+        self.assertTrue(verify_password(password,hash_password(password)))
 
     def test_invalid_hash(self):
         for value in (None, "", "scrypt-v3:aa:bb", "scrypt-v2:aa:bb"):
