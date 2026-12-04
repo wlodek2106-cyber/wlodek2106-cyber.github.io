@@ -1,6 +1,10 @@
 import hashlib
 import hmac
 import secrets
+import os
+
+def security_writes_enabled():
+    return os.environ.get("ACADEMY_SECURITY_WRITE_V2") == "true"
 
 # OWASP low-memory scrypt profile. Keep legacy verification for existing accounts.
 def _derive(password, salt, parallelism):
@@ -11,8 +15,10 @@ def hash_password(password):
     if not isinstance(password,str) or not 12 <= len(password) <= 256:
         raise ValueError("Password must contain 12 to 256 characters")
     salt=secrets.token_bytes(16)
-    digest=_derive(password,salt,5)
-    return "scrypt-v2:"+salt.hex()+":"+digest.hex()
+    upgraded=security_writes_enabled()
+    digest=_derive(password,salt,5 if upgraded else 1)
+    prefix="scrypt-v2:" if upgraded else ""
+    return prefix+salt.hex()+":"+digest.hex()
 
 def needs_rehash(stored):
     return isinstance(stored,str) and not stored.startswith("scrypt-v2:")
