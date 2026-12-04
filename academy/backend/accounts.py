@@ -87,11 +87,17 @@ def logout(token):
 
 def verify_mfa(cur,student,code):
     from mfa import consume
+    from mfa_storage import decrypt_secret, encrypt_secret, PREFIX
+    import os
     cur.execute("SELECT secret,last_counter,recovery_digests FROM student_mfa WHERE student_id=%s FOR UPDATE",(student,))
     row=cur.fetchone()
     if row and row[0]:
-        last,digests=consume(*row,code)
-        cur.execute("UPDATE student_mfa SET last_counter=%s,recovery_digests=%s WHERE student_id=%s",(last,digests,student))
+        secret=decrypt_secret(row[0])
+        last,digests=consume(secret,row[1],row[2],code)
+        stored=row[0]
+        if not stored.startswith(PREFIX) and os.environ.get("ACADEMY_MFA_ENCRYPTION_KEY"):
+            stored=encrypt_secret(secret)
+        cur.execute("UPDATE student_mfa SET secret=%s,last_counter=%s,recovery_digests=%s WHERE student_id=%s",(stored,last,digests,student))
 
 def mfa_status(token):
     student=authenticate(token)
@@ -113,6 +119,7 @@ def lock_account(cur,token,password):
 
 def mfa_begin(token,password):
     from mfa import new_secret,uri
+    from mfa_storage import encrypt_secret
     with transaction() as cur:
         student,email=lock_account(cur,token,password)
         cur.execute("SELECT secret FROM student_mfa WHERE student_id=%s",(student,))
@@ -120,20 +127,22 @@ def mfa_begin(token,password):
         if row and row[0]: raise ValueError("Already enabled")
         secret=new_secret()
         cur.execute("""INSERT INTO student_mfa(student_id,pending_secret,pending_until) VALUES (%s,%s,now()+interval '10 minutes')
-            ON CONFLICT(student_id) DO UPDATE SET pending_secret=EXCLUDED.pending_secret,pending_until=EXCLUDED.pending_until""",(student,secret))
+            ON CONFLICT(student_id) DO UPDATE SET pending_secret=EXCLUDED.pending_secret,pending_until=EXCLUDED.pending_until""",(student,encrypt_secret(secret)))
     return {"secret":secret,"uri":uri(secret,email),"expires_minutes":10}
 
 def mfa_confirm(token,password,code):
     from mfa import check,new_recovery,recovery_digest
+    from mfa_storage import decrypt_secret, encrypt_secret
     with transaction() as cur:
         student,_=lock_account(cur,token,password)
         cur.execute("SELECT pending_secret FROM student_mfa WHERE student_id=%s AND secret IS NULL AND pending_until>now() FOR UPDATE",(student,))
         row=cur.fetchone()
         if not row: raise ValueError("Setup expired")
-        counter=check(row[0],code)
+        secret=decrypt_secret(row[0])
+        counter=check(secret,code)
         if counter is None: raise ValueError("Invalid authenticator code")
         recovery=new_recovery()
-        cur.execute("""UPDATE student_mfa SET secret=pending_secret,last_counter=%s,recovery_digests=%s,pending_secret=NULL,pending_until=NULL WHERE student_id=%s""",(counter,[recovery_digest(x) for x in recovery],student))
+        cur.execute("""UPDATE student_mfa SET secret=%s,last_counter=%s,recovery_digests=%s,pending_secret=NULL,pending_until=NULL WHERE student_id=%s""",(encrypt_secret(secret),counter,[recovery_digest(x) for x in recovery],student))
         cur.execute("UPDATE student_sessions SET revoked_at=now() WHERE student_id=%s AND revoked_at IS NULL",(student,))
     return {"enabled":True,"recovery_codes":recovery,"sign_in_required":True}
 
