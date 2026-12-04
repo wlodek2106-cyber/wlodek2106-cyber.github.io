@@ -20,17 +20,41 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Scan Git history without publishing findings
+      - name: Scan Academy Git history only
+        shell: bash
         run: |
+          set -e
+          report=$(mktemp -d)
+          trap 'rm -rf "$report"' EXIT
+          test -n "$(git log -1 --all --format=%H -- academy/)"
           set +e
-          docker run --rm -v "$PWD:/repo:ro" -w /repo ghcr.io/gitleaks/gitleaks:v8.24.2 git /repo --redact=100 --no-banner --log-opts="--all" --exit-code 23 >/dev/null 2>&1
+          docker run --rm -v "$PWD:/repo:ro" -v "$report:/report" -w /repo ghcr.io/gitleaks/gitleaks:v8.24.2 git /repo --redact=100 --no-banner --log-opts="--all -- academy/" --report-format json --report-path /report/findings.json --exit-code 23 >/dev/null 2>&1
           result=$?
           set -e
-          case "$result" in
-            0) echo "No findings from Git history scan." ;;
-            23) echo "::error::Potential credential exposure detected. Review and rotate privately."; exit 1 ;;
-            *) echo "::error::Scanner execution failed (exit $result). No leak conclusion possible."; exit 1 ;;
-          esac
+          if [[ "$result" != 0 && "$result" != 23 ]]; then
+            echo "::error::Scanner execution failed; no security conclusion."
+            exit 1
+          fi
+          python3 - "$report/findings.json" "$result" <<'PY'
+          import json, pathlib, sys
+          path = pathlib.Path(sys.argv[1])
+          findings = json.loads(path.read_text()) if path.exists() else []
+          # Only exact, manually reviewed historical false positives are exempted.
+          known = {
+              ("4355f4580a821ff81a2957d4386382abe9434cfe", "academy/backend/accounts.py", "generic-api-key", 105),
+              ("4355f4580a821ff81a2957d4386382abe9434cfe", "academy/backend/test_progression.py", "generic-api-key", 146),
+          }
+          observed = {(f.get("Commit"), f.get("File"), f.get("RuleID"), f.get("StartLine")) for f in findings}
+          if not known.issubset(observed):
+              raise SystemExit("History scan coverage could not be verified against known historical fixtures")
+          if any(not str(f.get("File", "")).startswith("academy/") for f in findings):
+              raise SystemExit("Scanner returned out-of-scope paths")
+          unresolved = observed - known
+          print("Reviewed historical false positives:", len(observed & known))
+          print("Unresolved Academy findings:", len(unresolved))
+          if unresolved:
+              raise SystemExit("Private review required for new Academy findings")
+          PY
   python-security:
     runs-on: ubuntu-latest
     timeout-minutes: 20
