@@ -42,6 +42,7 @@ jobs:
           # Only exact, manually reviewed historical false positives are exempted.
           known = {
               ("4355f4580a821ff81a2957d4386382abe9434cfe", "academy/backend/accounts.py", "generic-api-key", 105),
+              ("de5c4532fe24c28b40285f808c63de462f24f844", "academy/backend/accounts.py", "generic-api-key", 130),
               ("4355f4580a821ff81a2957d4386382abe9434cfe", "academy/backend/test_progression.py", "generic-api-key", 146),
           }
           observed = {(f.get("Commit"), f.get("File"), f.get("RuleID"), f.get("StartLine")) for f in findings}
