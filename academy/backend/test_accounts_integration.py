@@ -3,11 +3,13 @@ import unittest
 import uuid
 from unittest.mock import patch
 from contextlib import contextmanager
+from cryptography.fernet import Fernet
 import accounts
 from database import transaction
 
 @unittest.skipUnless(os.getenv("ACADEMY_DATABASE_URL"),"Database not configured")
 class AccountIntegration(unittest.TestCase):
+    @patch.dict(os.environ, {'ACADEMY_SECURITY_WRITE_V2':'true', 'ACADEMY_MFA_ENCRYPTION_KEY':Fernet.generate_key().decode('ascii')})
     def test_registration_login_logout(self):
         class Rollback(Exception): pass
         email=f"test-{uuid.uuid4().hex}@example.invalid"
