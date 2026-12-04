@@ -621,6 +621,10 @@ def run_release_db_checks():
         raise RuntimeError("Launch integration check failed")
 
 def initialize():
+    from security import security_writes_enabled
+    if security_writes_enabled():
+        from mfa_storage import _cipher
+        _cipher()  # Fail before touching production data if the encryption key is missing or malformed.
     if os.getenv("ACADEMY_DATABASE_URL"):
         import subprocess, sys
         if not (os.getenv("RENDER")=="true" or os.getenv("RENDER_SERVICE_NAME")=="zer0life-academy"):
