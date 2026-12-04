@@ -84,6 +84,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Test password compatibility and session security
+      - name: Install Academy test dependencies
+        run: python3 -m pip install -r academy/backend/requirements.txt
+      - name: Test password compatibility, MFA encryption and existing Academy logic
         working-directory: academy/backend
-        run: python3 -m unittest -v test_password_security
+        run: python3 -m unittest test_password_security test_mfa_storage test_progression
