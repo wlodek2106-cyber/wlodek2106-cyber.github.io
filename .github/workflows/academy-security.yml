@@ -90,3 +90,34 @@ jobs:
       - name: Test password compatibility, MFA encryption and existing Academy logic
         working-directory: academy/backend
         run: python3 -m unittest test_password_security test_mfa_storage test_progression
+  account-db-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: academy_ci
+          POSTGRES_DB: academy_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U academy_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ACADEMY_DATABASE_URL: postgresql://academy_ci@127.0.0.1:5432/academy_ci
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install test dependencies
+        run: python3 -m pip install -r academy/backend/requirements.txt
+      - name: Test full account lifecycle in isolated disposable database
+        working-directory: academy/backend
+        run: |
+          export ACADEMY_MFA_ENCRYPTION_KEY="$(python3 -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')"
+          python3 migrate.py
+          python3 -m unittest -v test_accounts_integration
