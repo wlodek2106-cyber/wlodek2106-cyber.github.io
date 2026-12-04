@@ -1,0 +1,125 @@
+name: Academy security checks
+on:
+  push:
+    branches: [main, 'security/**']
+  pull_request:
+    paths:
+      - 'academy/**'
+      - '.github/workflows/academy-security.yml'
+  workflow_dispatch:
+  schedule:
+    - cron: '17 4 * * 1'
+permissions:
+  contents: read
+jobs:
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan Academy Git history only
+        shell: bash
+        run: |
+          set -e
+          report=$(mktemp -d)
+          trap 'rm -rf "$report"' EXIT
+          test -n "$(git log -1 --all --format=%H -- academy/)"
+          set +e
+          docker run --rm -v "$PWD:/repo:ro" -v "$report:/report" -w /repo ghcr.io/gitleaks/gitleaks:v8.24.2 git /repo --redact=100 --no-banner --log-opts="--all -- academy/" --report-format json --report-path /report/findings.json --exit-code 23 >/dev/null 2>&1
+          result=$?
+          set -e
+          if [[ "$result" != 0 && "$result" != 23 ]]; then
+            echo "::error::Scanner execution failed; no security conclusion."
+            exit 1
+          fi
+          python3 - "$report/findings.json" "$result" <<'PY'
+          import json, pathlib, sys
+          path = pathlib.Path(sys.argv[1])
+          findings = json.loads(path.read_text()) if path.exists() else []
+          # Only exact, manually reviewed historical false positives are exempted.
+          known = {
+              # Reviewed SQL column reference, not a credential: EXCLUDED.pending_secret.
+              ("d27b3e5cbe6ae1fc7da56e25580cfcd3e038a993", "academy/backend/accounts.py", "generic-api-key", 129),
+              ("4355f4580a821ff81a2957d4386382abe9434cfe", "academy/backend/accounts.py", "generic-api-key", 105),
+              ("de5c4532fe24c28b40285f808c63de462f24f844", "academy/backend/accounts.py", "generic-api-key", 130),
+              ("4355f4580a821ff81a2957d4386382abe9434cfe", "academy/backend/test_progression.py", "generic-api-key", 146),
+          }
+          observed = {(f.get("Commit"), f.get("File"), f.get("RuleID"), f.get("StartLine")) for f in findings}
+          if not known.issubset(observed):
+              raise SystemExit("History scan coverage could not be verified against known historical fixtures")
+          if any(not str(f.get("File", "")).startswith("academy/") for f in findings):
+              raise SystemExit("Scanner returned out-of-scope paths")
+          unresolved = observed - known
+          print("Reviewed historical false positives:", len(observed & known))
+          print("Unresolved Academy findings:", len(unresolved))
+          if unresolved:
+              raise SystemExit("Private review required for new Academy findings")
+          PY
+  python-security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install scanners
+        run: python3 -m pip install 'pip-audit==2.9.0' 'bandit==1.8.6'
+      - name: Dependency audit
+        run: |
+          if ! python3 -m pip_audit -r academy/backend/requirements.txt >/dev/null 2>&1; then
+            echo "::error::Dependency audit failed or found vulnerabilities. Review privately."
+            exit 1
+          fi
+      - name: Python high severity static checks
+        if: always()
+        run: |
+          if ! python3 -m bandit -r academy/backend -lll >/dev/null 2>&1; then
+            echo "::error::Static scan failed or found high severity issues. Review privately."
+            exit 1
+          fi
+  password-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install Academy test dependencies
+        run: python3 -m pip install -r academy/backend/requirements.txt
+      - name: Test password compatibility, MFA encryption and existing Academy logic
+        working-directory: academy/backend
+        run: python3 -m unittest test_password_security test_mfa_storage test_progression
+  account-db-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: academy_ci
+          POSTGRES_DB: academy_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U academy_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ACADEMY_DATABASE_URL: postgresql://academy_ci@127.0.0.1:5432/academy_ci
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install test dependencies
+        run: python3 -m pip install -r academy/backend/requirements.txt
+      - name: Test full account lifecycle in isolated disposable database
+        working-directory: academy/backend
+        run: |
+          export ACADEMY_MFA_ENCRYPTION_KEY="$(python3 -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')"
+          python3 migrate.py
+          python3 -m unittest -v test_accounts_integration

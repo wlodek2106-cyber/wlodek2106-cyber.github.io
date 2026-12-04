@@ -3,11 +3,13 @@ import unittest
 import uuid
 from unittest.mock import patch
 from contextlib import contextmanager
+from cryptography.fernet import Fernet
 import accounts
 from database import transaction
 
 @unittest.skipUnless(os.getenv("ACADEMY_DATABASE_URL"),"Database not configured")
 class AccountIntegration(unittest.TestCase):
+    @patch.dict(os.environ, {'ACADEMY_SECURITY_WRITE_V2':'true', 'ACADEMY_MFA_ENCRYPTION_KEY':Fernet.generate_key().decode('ascii')})
     def test_registration_login_logout(self):
         class Rollback(Exception): pass
         email=f"test-{uuid.uuid4().hex}@example.invalid"
@@ -72,10 +74,16 @@ class AccountIntegration(unittest.TestCase):
                     counter=int(time())//30
                     with patch("mfa.time.time",return_value=counter*30):
                         enabled=accounts.mfa_confirm(fresh,password+"new",code_at(setup["secret"],counter))
+                        cur.execute("SELECT secret FROM student_mfa WHERE student_id=%s",(student,))
+                        self.assertTrue(cur.fetchone()[0].startswith("fernet-v1:"))
                         self.assertIsNone(accounts.authenticate(fresh))
                         with self.assertRaises(PermissionError): accounts.login(email,password+"new")
                         with self.assertRaises(PermissionError): accounts.login(email,password+"new",code_at(setup["secret"],counter))
+                        # Simulate a pre-upgrade account without changing the authenticator.
+                        cur.execute("UPDATE student_mfa SET secret=%s WHERE student_id=%s",(setup["secret"],student))
                         recovered=accounts.login(email,password+"new",enabled["recovery_codes"][0])
+                        cur.execute("SELECT secret FROM student_mfa WHERE student_id=%s",(student,))
+                        self.assertTrue(cur.fetchone()[0].startswith("fernet-v1:"))
                         self.assertEqual(accounts.mfa_status(recovered)["recovery_remaining"],7)
                         with self.assertRaises(PermissionError): accounts.login(email,password+"new",enabled["recovery_codes"][0])
                         self.assertFalse(accounts.mfa_disable(recovered,password+"new",enabled["recovery_codes"][1])["enabled"])
