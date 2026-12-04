@@ -41,6 +41,8 @@ jobs:
           findings = json.loads(path.read_text()) if path.exists() else []
           # Only exact, manually reviewed historical false positives are exempted.
           known = {
+              # Reviewed SQL column reference, not a credential: EXCLUDED.pending_secret.
+              ("d27b3e5cbe6ae1fc7da56e25580cfcd3e038a993", "academy/backend/accounts.py", "generic-api-key", 129),
               ("4355f4580a821ff81a2957d4386382abe9434cfe", "academy/backend/accounts.py", "generic-api-key", 105),
               ("de5c4532fe24c28b40285f808c63de462f24f844", "academy/backend/accounts.py", "generic-api-key", 130),
               ("4355f4580a821ff81a2957d4386382abe9434cfe", "academy/backend/test_progression.py", "generic-api-key", 146),
