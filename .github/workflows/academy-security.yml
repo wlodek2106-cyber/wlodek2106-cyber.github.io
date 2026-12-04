@@ -1,0 +1,50 @@
+name: Academy security checks
+on:
+  push:
+    branches: [main, 'security/**']
+  pull_request:
+    paths:
+      - 'academy/**'
+      - '.github/workflows/academy-security.yml'
+  workflow_dispatch:
+  schedule:
+    - cron: '17 4 * * 1'
+permissions:
+  contents: read
+jobs:
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan Git history without publishing findings
+        run: |
+          if ! docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.24.2 git /repo --redact=100 --no-banner --log-opts="--all" >/dev/null 2>&1; then
+            echo "::error::Secret scan failed or detected findings. Review privately; rotate exposed credentials."
+            exit 1
+          fi
+  python-security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install scanners
+        run: python3 -m pip install 'pip-audit==2.9.0' 'bandit==1.8.6'
+      - name: Dependency audit
+        run: |
+          if ! python3 -m pip_audit -r academy/backend/requirements.txt >/dev/null 2>&1; then
+            echo "::error::Dependency audit failed or found vulnerabilities. Review privately."
+            exit 1
+          fi
+      - name: Python high severity static checks
+        if: always()
+        run: |
+          if ! python3 -m bandit -r academy/backend -lll >/dev/null 2>&1; then
+            echo "::error::Static scan failed or found high severity issues. Review privately."
+            exit 1
+          fi
