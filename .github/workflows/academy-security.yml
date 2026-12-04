@@ -53,3 +53,13 @@ jobs:
             echo "::error::Static scan failed or found high severity issues. Review privately."
             exit 1
           fi
+  password-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test password compatibility and session security
+        working-directory: academy/backend
+        run: python3 -m unittest -v test_password_security
