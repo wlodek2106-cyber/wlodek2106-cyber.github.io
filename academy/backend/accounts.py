@@ -1,6 +1,6 @@
 import re
 from database import transaction
-from security import hash_password, verify_password, new_session, session_digest
+from security import hash_password, verify_password, new_session, session_digest, needs_rehash
 
 def register(email,password,first_name=None,last_name=None,referral=None,hire_source=None,campaign_source=None):
     from referrals import normalize,attribute
@@ -39,6 +39,8 @@ def login(email,password,code=None):
         if not row or not verify_password(password,row[1]):
             raise ValueError("Invalid credentials")
         verify_mfa(cur,row[0],code)
+        if needs_rehash(row[1]) and 12 <= len(password) <= 256:
+            cur.execute("UPDATE students SET password_hash=%s WHERE id=%s",(hash_password(password),row[0]))
         token,digest=new_session()
         cur.execute("INSERT INTO student_sessions(token_digest,student_id,expires_at) VALUES (%s,%s,now()+interval '12 hours')",(digest,row[0]))
         return token
