@@ -95,5 +95,54 @@ class AccountIntegration(unittest.TestCase):
         except Rollback:
             pass
 
+
+class AccessPolicyRegression(unittest.TestCase):
+    @patch.dict(os.environ, {"ACADEMY_ADMIN_ENABLED": "true", "ACADEMY_PARTNER_ADMIN_IDS": "81"})
+    def test_owner_reports_require_owner_session(self):
+        import api
+
+        endpoints = (
+            ("GET", "/admin/acquisition"),
+            ("GET", "/admin/content"),
+            ("GET", "/admin/security"),
+            ("GET", "/admin/statistics"),
+            ("POST", "/admin/directory"),
+            ("POST", "/admin/launch-control"),
+            ("POST", "/admin/system-monitor"),
+            ("POST", "/admin/payment-support"),
+            ("POST", "/admin/privacy"),
+            ("POST", "/admin/elite/reviews"),
+        )
+        with patch.object(api, "ready", return_value=True):
+            for sid in (None, 42):
+                with patch.object(accounts, "authenticate", return_value=sid):
+                    for method, route in endpoints:
+                        with self.subTest(sid=sid, route=route):
+                            with self.assertRaises(PermissionError):
+                                api.dispatch(method, route, {}, "synthetic-session")
+                    # This endpoint reports a capability, never owner data.
+                    self.assertEqual(api.dispatch("GET", "/admin/network-access", {}, "synthetic-session"),
+                                     (200, {"allowed": False}))
+            with patch.object(accounts, "authenticate", return_value=81):
+                self.assertEqual(api.dispatch("GET", "/admin/network-access", {}, "synthetic-session"),
+                                 (200, {"allowed": True}))
+                with patch.dict(os.environ, {"ACADEMY_ADMIN_ENABLED": "false"}):
+                    self.assertEqual(api.dispatch("GET", "/admin/network-access", {}, "synthetic-session"),
+                                     (200, {"allowed": False}))
+
+    def test_support_ticket_access_follows_student_ownership(self):
+        from unittest.mock import Mock
+        from support_center import access
+
+        cur = Mock()
+        own_ticket = (42, "Test-only subject", "account", "open")
+        cur.fetchone.return_value = own_ticket
+        self.assertEqual(access(cur, 42, 17), own_ticket)
+        with self.assertRaises(PermissionError):
+            access(cur, 43, 17)
+        cur.fetchone.return_value = None
+        with self.assertRaises(PermissionError):
+            access(cur, 42, 17)
+
 if __name__=="__main__":
     unittest.main()
