@@ -1806,7 +1806,18 @@ function renderLearningWidget(p){const w=$("learningWidget");w.hidden=!p.access;
  uk:{forgot:"Забув пароль?",setup:"Налаштувати відновлення пароля",title:"Відновлення пароля",close:"Закрити",email:"Email акаунта",current:"Поточний пароль",mfa:"Код 2FA або резервний код (якщо ввімкнено)",send:"Надіслати одноразовий код",request:"Якщо email відновлення підтверджено, надійде код. Перевір також папку «Спам».",account:"Підтвердь email акаунта, поки маєш до нього доступ.",verified:"Email відновлення підтверджено.",code:"Одноразовий код із листа",confirm:"Підтвердити email",newpass:"Новий пароль",repeat:"Повтори новий пароль",reset:"Скинути пароль",done:"Пароль змінено. Увійди з новим паролем. Якщо був ключ доступу, налаштуй його знову.",sent:"Якщо код уже відправлено, скористайся отриманим листом. Інакше дочекайся нового листа.",invalid:"Не вдалося підтвердити код або дані акаунта. Перевір їх і спробуй знову.",unavailable:"Відновлення тимчасово недоступне.",mismatch:"Паролі не збігаються."},
  pl:{forgot:"Nie pamiętasz hasła?",setup:"Skonfiguruj odzyskiwanie hasła",title:"Odzyskiwanie hasła",close:"Zamknij",email:"Adres e-mail konta",current:"Obecne hasło",mfa:"Kod 2FA lub kod zapasowy (jeśli włączone)",send:"Wyślij kod jednorazowy",request:"Jeśli e-mail odzyskiwania został potwierdzony, otrzymasz kod. Sprawdź też spam.",account:"Potwierdź adres e-mail konta, póki masz do niego dostęp.",verified:"Potwierdzono adres do odzyskiwania.",code:"Jednorazowy kod z e-maila",confirm:"Potwierdź adres e-mail",newpass:"Nowe hasło",repeat:"Powtórz nowe hasło",reset:"Zresetuj hasło",done:"Hasło zmienione. Zaloguj się nowym hasłem. Jeśli używałeś klucza dostępu, skonfiguruj go ponownie.",sent:"Jeśli kod już wysłano, użyj go. W przeciwnym razie zaczekaj na nową wiadomość.",invalid:"Nie można zweryfikować kodu lub danych. Sprawdź je i spróbuj ponownie.",unavailable:"Odzyskiwanie jest chwilowo niedostępne.",mismatch:"Hasła nie są takie same."}
  };
- const words=()=>copy[$("lang").value]||copy.en;
+ const smsCopy={
+ en:["Forgot password? Use SMS","Set up SMS recovery","SMS password recovery","Phone number with country code","Confirm your number while signed in. It becomes usable for recovery after 24 hours.","Recovery phone confirmed.","SMS code","Confirm phone","If the account and confirmed number match, a code will arrive by SMS. Wait before requesting again.","If sent, use the code from your SMS."],
+ ru:["Забыл пароль? Восстановить по СМС","Настроить восстановление по СМС","Восстановление пароля по СМС","Номер телефона с кодом страны","Подтверди номер в своём аккаунте. Он станет доступен для восстановления через 24 часа.","Номер для восстановления подтверждён.","Код из СМС","Подтвердить номер","Если данные совпадают с подтверждённым номером, придёт СМС. Подожди, прежде чем запросить код ещё раз.","Введи код из СМС."],
+ uk:["Забув пароль? Відновити через SMS","Налаштувати відновлення через SMS","Відновлення пароля через SMS","Номер телефону з кодом країни","Підтвердь номер у своєму акаунті. Він стане доступним для відновлення через 24 години.","Номер для відновлення підтверджено.","Код із SMS","Підтвердити номер","Якщо дані збігаються з підтвердженим номером, надійде SMS. Зачекай, перш ніж запитати код знову.","Введи код із SMS."],
+ pl:["Nie pamiętasz hasła? Użyj SMS","Skonfiguruj odzyskiwanie przez SMS","Odzyskiwanie hasła przez SMS","Numer z kodem kraju","Potwierdź numer na swoim koncie. Odzyskiwanie będzie dostępne po 24 godzinach.","Potwierdzono numer odzyskiwania.","Kod z SMS","Potwierdź numer","Jeśli dane pasują do potwierdzonego numeru, otrzymasz SMS. Zaczekaj przed ponowną próbą.","Wpisz kod z SMS."]
+ };
+ const words=(sms=false)=>{
+   const l=$("lang").value,w=copy[l]||copy.en;
+   if(!sms)return w;
+   const [forgot,setup,title,phone,account,verified,code,confirm,request,sent]=smsCopy[l]||smsCopy.en;
+   return {...w,forgot,setup,title,phone,account,verified,code,confirm,request,sent};
+ };
  const add=(parent,tag,text)=>{const x=document.createElement(tag);if(text)x.textContent=text;parent.append(x);return x};
  const button=(parent,text)=>{const b=add(parent,"button",text);b.type="button";return b};
  const field=(form,label,type,auto,required=true,max=128,min=0)=>{const l=add(form,"label",label),x=add(l,"input");x.type=type;x.autocomplete=auto;x.required=required;x.maxLength=max;if(min)x.minLength=min;return x};
@@ -1817,8 +1828,9 @@ function renderLearningWidget(p){const w=$("learningWidget");w.hidden=!p.access;
    if(!r.ok)throw Error(String(r.status));
    return r.json();
  }
- async function openRecovery(inside){
-   const w=words(),session=inside?token:"";
+ async function openRecovery(inside,sms){
+   const w=words(sms),session=inside?token:"",path=sms?"/sms-recovery":"/recovery";
+   let ticket="";
    if(inside&&!session)return;
    const dialog=add(document.body,"dialog");
    dialog.setAttribute("aria-label",w.title);
@@ -1840,46 +1852,65 @@ function renderLearningWidget(p){const w=$("learningWidget");w.hidden=!p.access;
    dialog.showModal();h.focus();
    if(inside){
      try{
-       const state=await send("/account/recovery/status",null,session);
+       const state=await send("/account"+path+"/status",null,session);
        if(!dialog.open)return;
        if(!state.available){note.textContent=w.unavailable;return}
-       if(state.verified){note.textContent=w.verified;return}
+       if(state.verified){
+         note.textContent=w.verified;
+         if(sms){
+           const label=({ru:"Отключить номер",uk:"Від'єднати номер",pl:"Usuń numer"}[$("lang").value]||"Remove recovery phone");
+           const [f,fb]=form(label,async()=>{
+             try{await send("/account"+path+"/remove",{password:pw.value,mfa_code:m.value.trim()},session);dialog.close()}
+             finally{f.reset()}
+           });
+           const pw=field(f,w.current,"password","current-password",true,256),m=field(f,w.mfa,"password","off",false,32);fb();
+         }
+         return;
+       }
      }catch{note.textContent=w.unavailable;return}
      note.textContent=w.account;
      const [a,ab]=form(w.send,async f=>{
-       try{await send("/account/recovery/enroll",{password:pw.value,mfa_code:m.value.trim()},session);note.textContent=w.sent}
+       try{await send("/account"+path+"/enroll",{password:pw.value,mfa_code:m.value.trim(),...(sms?{phone:tel.value}:{})},session);note.textContent=w.sent}
        finally{f.reset()}
      });
+     const tel=sms?field(a,w.phone,"tel","tel",true,32):null;
      const pw=field(a,w.current,"password","current-password",true,256),m=field(a,w.mfa,"password","off",false,32);ab();
      const [b,bb]=form(w.confirm,async f=>{
-       await send("/account/recovery/verify",{code:c.value.trim()},session);
+       await send("/account"+path+(sms?"/confirm":"/verify"),{code:c.value.trim()},session);
        f.reset(); a.remove(); b.remove(); note.textContent=w.verified;
      });
-     const c=field(b,w.code,"text","one-time-code",true,43);c.spellcheck=false;bb();
+     const c=field(b,w.code,"text","one-time-code",true,sms?6:43);c.spellcheck=false;if(sms)c.inputMode="numeric";bb();
    }else{
-     const [a,ab]=form(w.send,async()=>{await send("/recovery/request",{email:e.value});note.textContent=w.request});
-     const e=field(a,w.email,"email","email",true,254);ab();
+     const [a,ab]=form(w.send,async()=>{
+       if(sms&&ticket){note.textContent=w.request;return}
+       const reply=await send(path+"/request",{email:e.value,...(sms?{phone:tel.value}:{})});
+       if(sms)ticket=reply.ticket;note.textContent=w.request
+     });
+     const e=field(a,w.email,"email","email",true,254),tel=sms?field(a,w.phone,"tel","tel",true,32):null;ab();
+     if(sms){const retry=button(a,({ru:"Начать заново",uk:"Почати заново",pl:"Zacznij od nowa"}[$("lang").value]||"Start over"));retry.onclick=()=>{ticket="";note.textContent=""}}
      const [b,bb]=form(w.reset,async f=>{
+       if(sms&&!ticket){note.textContent=w.request;return}
        if(p.value!==q.value){note.textContent=w.mismatch;return}
        try{
-         await send("/recovery/reset",{code:c.value.trim(),new_password:p.value,mfa_code:m.value.trim()});
+         await send(path+"/reset",{code:c.value.trim(),new_password:p.value,mfa_code:m.value.trim(),...(sms?{ticket}:{})});
          a.remove();b.remove();note.textContent=w.done;
        }finally{p.value="";q.value="";m.value=""}
      });
-     const c=field(b,w.code,"text","one-time-code",true,43);c.spellcheck=false;
+     const c=field(b,w.code,"text","one-time-code",true,sms?6:43);c.spellcheck=false;if(sms)c.inputMode="numeric";
      const m=field(b,w.mfa,"password","off",false,32),p=field(b,w.newpass,"password","new-password",true,128,12),q=field(b,w.repeat,"password","new-password",true,128,12);bb();
    }
  }
- send("/recovery/availability").then(({available})=>{
-   if(!available)return;
-   const b=button($("login"),words().forgot);
-   b.onclick=()=>openRecovery(false);
-   $("lang").addEventListener("change",()=>{b.textContent=words().forgot});
-   const security=$("securityButton");
-   security.addEventListener("click",()=>{
-     const s=button($("extra"),words().setup);
-     s.onclick=()=>openRecovery(true);
-   });
- }).catch(()=>{});
+ for(const sms of [false,true]){
+   send((sms?"/sms-recovery":"/recovery")+"/availability").then(({available})=>{
+     if(!available)return;
+     const b=button($("login"),words(sms).forgot);
+     b.onclick=()=>openRecovery(false,sms);
+     $("lang").addEventListener("change",()=>{b.textContent=words(sms).forgot});
+     $("securityButton").addEventListener("click",()=>{
+       const b=button($("extra"),words(sms).setup);
+       b.onclick=()=>openRecovery(true,sms);
+     });
+   }).catch(()=>{});
+ }
 })();
 </script></html>

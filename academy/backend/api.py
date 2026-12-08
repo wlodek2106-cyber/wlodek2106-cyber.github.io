@@ -95,6 +95,10 @@ def dispatch(method,path,body,token):
         or (method=="POST" and path in ("/account/recovery/enroll","/account/recovery/verify","/recovery/request","/recovery/reset"))):
         from account_recovery import dispatch as recovery_dispatch
         return recovery_dispatch(path,body,token)
+    if ((method=="GET" and path in ("/account/sms-recovery/status","/sms-recovery/availability"))
+        or (method=="POST" and path in ("/account/sms-recovery/enroll","/account/sms-recovery/confirm","/account/sms-recovery/remove","/sms-recovery/request","/sms-recovery/reset"))):
+        from sms_recovery import dispatch as sms_dispatch
+        return sms_dispatch(path,body,token)
     if path=="/login" and method=="POST":
         return 200,{"token":login(body["email"],body["password"],body.get("code"))}
     if path=="/account/passkeys" and method=="GET":

@@ -189,6 +189,8 @@ def reset(code, new_password, mfa_code):
             raise PermissionError("Invalid or expired code")
         new_hash = hash_password(new_password)
         verify_mfa(cur, student, mfa_code)
+        from sms_recovery import clear_pending
+        clear_pending(cur, student)
         cur.execute("UPDATE students SET password_hash=%s WHERE id=%s", (new_hash, student))
         cur.execute("DELETE FROM student_passkeys WHERE student_id=%s", (student,))
         cur.execute("DELETE FROM passkey_challenges WHERE student_id=%s", (student,))
