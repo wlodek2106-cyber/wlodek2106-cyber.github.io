@@ -69,6 +69,8 @@ def change_password(token,current_password,new_password,code=None):
         cur.execute("SELECT 1 FROM student_sessions WHERE token_digest=%s AND revoked_at IS NULL AND expires_at>now()",(session_digest(token),))
         if not cur.fetchone(): raise PermissionError("Session expired")
         verify_mfa(cur,student,code)
+        from sms_recovery import clear_pending
+        clear_pending(cur, student)
         cur.execute("UPDATE students SET password_hash=%s WHERE id=%s",(new_hash,student))
         cur.execute("""UPDATE student_recovery SET reset_digest=NULL,reset_expires=NULL,
                        verify_digest=NULL,verify_email=NULL,verify_session=NULL,verify_expires=NULL

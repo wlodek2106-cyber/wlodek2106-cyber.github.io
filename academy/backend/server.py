@@ -531,15 +531,15 @@ class Handler(BaseHTTPRequestHandler):
             token=auth[7:] if auth.startswith("Bearer ") else None
             if token is not None and len(token)>128:
                 return self.respond(403,{"error":"Access denied"})
-            if self.command=="POST" and path in ("/account/recovery/enroll","/account/recovery/verify","/recovery/request","/recovery/reset"):
+            if self.command=="POST" and path in ("/account/recovery/enroll","/account/recovery/verify","/recovery/request","/recovery/reset","/account/sms-recovery/enroll","/account/sms-recovery/confirm","/account/sms-recovery/remove","/sms-recovery/request","/sms-recovery/reset"):
                 if self.headers.get("Origin") != APP_ORIGIN or self.headers.get_content_type() != "application/json":
                     return self.respond(403,{"error":"Access denied"})
                 if path.startswith("/account/") and not token:
                     return self.respond(403,{"error":"Access denied"})
                 if path.startswith("/account/"):
                     key = hashlib.sha256(token.encode()).hexdigest()
-                elif path=="/recovery/reset":
-                    raw_code = str(body.get("code",""))[:128]
+                elif path in ("/recovery/reset","/sms-recovery/reset"):
+                    raw_code = str(body.get("ticket" if path.startswith("/sms-") else "code",""))[:128]
                     key = hashlib.sha256(raw_code.encode(errors="replace")).hexdigest()
                 else:
                     key = str(body.get("email","")).strip().lower()[:254]
@@ -648,6 +648,9 @@ def initialize():
     from account_recovery import configured as recovery_configured, run as recovery_worker
     if recovery_configured():
         threading.Thread(target=recovery_worker,daemon=True,name="account-recovery").start()
+    from sms_recovery import configured as sms_configured, run as sms_worker
+    if sms_configured():
+        threading.Thread(target=sms_worker,daemon=True,name="sms-recovery").start()
     from certificate_mail import configured,run
     if configured():
         threading.Thread(target=run,daemon=True,name="certificate-email").start()
