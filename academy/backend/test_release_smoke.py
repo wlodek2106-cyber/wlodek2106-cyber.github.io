@@ -626,6 +626,45 @@ class ReleaseSmokeTests(unittest.TestCase):
         self.assertEqual(code,200)
         self.assertIn(b'id="login"',body)
 
+    def test_deep_link_startup_keeps_browser_and_api_responses_distinct(self):
+        self.http.startup_ready=False
+        try:
+            browser={"Sec-Fetch-Mode":"navigate","Sec-Fetch-Dest":"document"}
+            for path,lang,title in (
+                ("/signup?lang=ru&ref=0123456789abcdef01234567","ru","Академия запускается"),
+                ("/command-center?lang=pl","pl","Akademia się uruchamia"),
+                ("/signup?lang=uk","uk","Академія запускається"),
+            ):
+                code,headers,body=self.request(path,headers=browser)
+                self.assertEqual((code,headers["content-type"]),(503,"text/html; charset=utf-8"))
+                self.assertEqual(headers["cache-control"],"no-store")
+                self.assertEqual(headers["retry-after"],"8")
+                self.assertIn(f'<html lang="{lang}">'.encode(),body)
+                self.assertIn(title.encode(),body)
+                self.assertIn(b'window.location.reload()',body)
+                self.assertIn(b'href=""',body)
+                self.assertNotIn(b"0123456789abcdef01234567",body)
+                self.assertNotIn(b'<form',body)
+                self.assertIn("form-action 'none'",headers["content-security-policy"])
+            for path in ("/ready","/health","/recovery/availability","/command-center.js"):
+                code,headers,body=self.request(path,headers=browser)
+                self.assertEqual((code,headers["content-type"]),(503,"application/json"))
+                self.assertFalse(json.loads(body)["ready"])
+            code,headers,body=self.request("/signup",headers={
+                "Sec-Fetch-Mode":"cors","Sec-Fetch-Dest":"empty","Accept":"text/html"})
+            self.assertEqual((code,headers["content-type"]),(503,"application/json"))
+            code,headers,body=self.request("/signup","POST",b"lang=ru",browser)
+            self.assertEqual((code,headers["content-type"]),(503,"application/json"))
+            self.assertFalse(json.loads(body)["payments"])
+            code,headers,body=self.request("/signup?lang=ru",headers={"Accept":"text/html"})
+            self.assertTrue(headers["content-type"].startswith("text/html"))
+        finally:
+            self.http.startup_ready=True
+        code,headers,body=self.request("/signup?lang=ru&ref=0123456789abcdef01234567",headers=browser)
+        self.assertEqual(code,200)
+        self.assertIn(b'name="referral" value="0123456789abcdef01234567"',body)
+        self.assertIn("Создать аккаунт".encode(),body)
+
     def test_shell_observer_search_guard(self):
         code,_,script=self.request("/academy-shell.js")
         self.assertEqual(code,200)

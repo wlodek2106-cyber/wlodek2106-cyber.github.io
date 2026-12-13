@@ -253,6 +253,38 @@ def seo_document(path,query=None):
     page=f'''<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{escape(title)} | Zer0Life Academy AI</title>{google_verification_tag()}<meta name="description" content="{escape(description,quote=True)}"><link rel="canonical" href="{SEO_ORIGIN}{path}">{alternates}<link rel="icon" href="/academy-icon.svg"><meta property="og:title" content="{escape(title,quote=True)} | Zer0Life Academy AI"><meta property="og:description" content="{escape(description,quote=True)}"><meta property="og:url" content="{SEO_ORIGIN}{path}"><meta property="og:type" content="website"><style>body{{margin:0;background:#0d0f19;color:#f5f4ff;font:18px/1.65 system-ui}}main,header,footer{{max-width:780px;margin:auto;padding:28px}}header{{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px}}a{{color:#c6b8ff}}nav a{{margin-right:12px}}h1{{font-size:clamp(34px,7vw,64px);line-height:1.13}}.cta{{display:inline-block;background:#b9a6ff;color:#141123;padding:12px 24px;border-radius:12px;font-weight:700;text-decoration:none}}small{{color:#bcb8d0}}</style></head><body><header><strong>ZER0LIFE ACADEMY AI</strong><nav>{nav}</nav></header><main><small>EARLY ACCESS</small><h1>{escape(title)}</h1><p>{escape(description)}</p><p>{escape(details)}</p><p><a class="cta" href="{APP_ORIGIN}/signup?{signup_query}">{escape(cta)}</a> &nbsp; <a href="{APP_ORIGIN}/dashboard?lang={lang}">{escape(login)}</a></p>{analytics}</main><footer><a href="{APP_ORIGIN}/legal">{escape(legal)}</a></footer></body></html>'''
     return "text/html; charset=utf-8",page.encode("utf-8")
 
+# Only actual Academy document routes can serve the startup page. API clients,
+# subresource requests and form submissions keep the regular JSON response.
+STARTUP_BROWSER_PAGES=(AURORA_PAGES-{'/','/dashboard'}) | {
+    '/signup','/legal','/downloads','/reviews','/veyra-lab','/openmvs-lab',
+    '/openmotion-lab','/marketplace-preview','/zrl-presale',
+}
+STARTUP_TEXT={
+    'en':('Starting Academy','This page will open automatically when the Academy is ready.','Retry now','Still starting. You can try again below.'),
+    'ru':('Академия запускается','Страница откроется автоматически, когда Академия будет готова.','Повторить сейчас','Запуск занимает больше времени. Попробуйте ещё раз.'),
+    'uk':('Академія запускається','Сторінка відкриється автоматично, коли Академія буде готова.','Спробувати ще раз','Запуск триває довше. Спробуйте ще раз.'),
+    'pl':('Akademia się uruchamia','Strona otworzy się automatycznie, gdy Akademia będzie gotowa.','Spróbuj teraz','Uruchamianie trwa dłużej. Spróbuj ponownie.'),
+}
+STARTUP_RETRY_SCRIPT="""let tries=0;
+async function check(){
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),3000);
+    try {
+        const response=await fetch('/ready',{cache:'no-store',credentials:'omit',
+            headers:{Accept:'application/json'},signal:controller.signal});
+        if(response.ok && (await response.json()).database===true){
+            window.location.reload();
+            return;
+        }
+    } catch {}
+    finally {clearTimeout(timeout);}
+    if(++tries<12) setTimeout(check,4000);
+    else document.getElementById('startup-status').textContent=document.body.dataset.waiting;
+}
+setTimeout(check,4000);
+"""
+STARTUP_RETRY_HASH=base64.b64encode(hashlib.sha256(STARTUP_RETRY_SCRIPT.encode()).digest()).decode()
+
 class Handler(BaseHTTPRequestHandler):
     timeout=15
     def send_response(self,code,message=None):
@@ -285,6 +317,35 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length",str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+    def startup_browser_response(self):
+        query=urlsplit(self.path).query
+        try: lang=parse_qs(query,max_num_fields=64).get('lang',['en'])[0].lower()
+        except ValueError: lang='en'
+        if lang not in STARTUP_TEXT: lang='en'
+        title,message,again,waiting=(escape(value,quote=True) for value in STARTUP_TEXT[lang])
+        # Do not reflect the request URL or referral data into HTML or JS.
+        # An empty same-document href and location.reload() keep path and query.
+        body=(f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8">'
+              '<meta name="viewport" content="width=device-width, initial-scale=1">'
+              f'<title>{title} | Zer0Life Academy</title>'
+              '<style>body{margin:0;min-height:100vh;display:grid;place-items:center;'
+              'background:#151121;color:#f0e7ff;font:16px system-ui}main{max-width:460px;'
+              'padding:28px}h1{font-size:26px}p{line-height:1.6}a{color:#ccb2ff;'
+              'display:inline-block;padding:12px 0}</style></head>'
+              f'<body data-waiting="{waiting}"><main><small>Zer0Life Academy</small>'
+              f'<h1>{title}</h1><p id="startup-status" role="status">{message}</p>'
+              f'<a href="">{again}</a></main><script>{STARTUP_RETRY_SCRIPT}</script></body></html>').encode()
+        self.send_response(503)
+        self.send_header('Content-Type','text/html; charset=utf-8')
+        self.send_header('Cache-Control','no-store')
+        self.send_header('Retry-After','8')
+        self.send_header('Vary','Accept, Sec-Fetch-Mode, Sec-Fetch-Dest')
+        self.send_header('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; "
+            f"script-src 'sha256-{STARTUP_RETRY_HASH}'; connect-src 'self'; "
+            "frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        self.send_header('Content-Length',str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
     def startup_response(self,path):
         if self.command=="GET" and path in ("/","/dashboard"):
             body=('<!doctype html><html lang="en"><head><meta charset="utf-8">'+
@@ -304,6 +365,13 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        if self.command=="GET" and path in STARTUP_BROWSER_PAGES:
+            mode=self.headers.get("Sec-Fetch-Mode")
+            dest=self.headers.get("Sec-Fetch-Dest")
+            accepts_html=any(part.partition(";")[0].strip().lower()=="text/html"
+                             for part in self.headers.get("Accept","").split(","))
+            if (mode=="navigate" and dest=="document") or (not mode and not dest and accepts_html):
+                return self.startup_browser_response()
         self.send_response(503)
         body=b'{"error":"Academy is starting","code":"starting","ready":false,"payments":false}'
         self.send_header("Content-Type","application/json")
