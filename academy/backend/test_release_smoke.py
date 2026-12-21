@@ -53,6 +53,35 @@ class ReleaseSmokeTests(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_blender_lab_lessons_and_local_starter(self):
+        code,headers,body=self.request("/blender-lab?lang=ru")
+        self.assertEqual((code,headers["content-type"]),(200,"text/html; charset=utf-8"))
+        self.assertIn("default-src 'none'",headers["content-security-policy"])
+        self.assertIn("noindex",headers["x-robots-tag"])
+        for anchor in (b'id="model"',b'id="light"',b'id="animation"',b'id="check"'):
+            self.assertIn(anchor,body)
+        self.assertIn(b'href="/blender-lab-start.blend"',body)
+        self.assertIn(b'https://www.blender.org/download/',body)
+        self.assertEqual(self.request("/blender-lab","HEAD")[2],b"")
+        code,_,body=self.request("/creator-suite.js")
+        self.assertEqual(code,200)
+        self.assertIn(b'"Blender Lab","blender/blender"',body)
+        self.assertIn(b'"/blender-lab"',body)
+        code,headers,body=self.request("/blender-lab-start.blend")
+        self.assertEqual((code,headers["content-type"]),(200,"application/octet-stream"))
+        self.assertIn("attachment",headers["content-disposition"])
+        self.assertEqual(len(body),int(headers["content-length"]))
+        from pathlib import Path
+        self.assertEqual(body,Path(__file__).with_name("blender-lab-start.blend").read_bytes())
+        self.assertEqual(self.request("/blender-lab-start.blend","HEAD")[2],b"")
+        self.http.startup_ready=False
+        try:
+            code,headers,body=self.request("/blender-lab",headers={"Accept":"text/html"})
+            self.assertEqual((code,headers["content-type"]),(503,"text/html; charset=utf-8"))
+            self.assertNotIn(b'id="model"',body)
+        finally:
+            self.http.startup_ready=True
+
     @patch.dict(os.environ,{"ACADEMY_PUBLIC_DOMAIN_READY":"false"})
     def test_public_discovery_and_indexing(self):
         import xml.etree.ElementTree as ET

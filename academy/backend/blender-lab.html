@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blender Lab | Zer0Life Academy</title>
+<style>
+:root{color-scheme:dark;--text:#f7f2ff;--muted:#d3c8e3;--accent:#d2beff;--line:#4b4065}
+*{box-sizing:border-box}body{margin:0;background:#11101b;color:var(--text);font:1rem/1.6 system-ui,sans-serif}
+header,main,footer{max-width:62rem;margin:auto;padding:1rem clamp(1rem,4vw,2.4rem)}
+header{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+a{color:var(--accent);text-decoration-thickness:.12em;text-underline-offset:.2em}
+a:focus-visible,input:focus-visible{outline:2px solid #fff;outline-offset:3px}
+h1,h2,h3{line-height:1.16}h1{font-size:clamp(2.5rem,9vw,5.25rem);margin:.14em 0}h2{font-size:1.65rem}h3{font-size:1.06rem;margin:1.25rem 0 .45rem}
+p{margin:.5rem 0 .8rem}.hero{padding:clamp(1.25rem,5vw,3rem);background:linear-gradient(128deg,#241a43,#181826);border:1px solid var(--line);border-radius:1.3rem}
+.lede{font-size:1.14rem;max-width:45ch}.eyebrow{font-weight:750;letter-spacing:.11em;color:var(--accent);font-size:.77rem}
+.links,.contents{display:flex;gap:.55rem .95rem;flex-wrap:wrap;margin-top:1.15rem}.button{border:1px solid var(--accent);border-radius:.5rem;padding:.55rem .9rem;display:inline-block;font-weight:720}.primary{color:#211737;background:var(--accent);text-decoration:none}
+article,.check{margin-top:1.5rem;padding:clamp(1rem,3vw,2rem);background:#1b192a;border:1px solid var(--line);border-radius:1rem}
+ol,ul{padding-left:1.35rem}li+li{margin-top:.61rem}kbd{background:#332949;border-radius:.28em;padding:.1em .3em;white-space:nowrap}code{overflow-wrap:anywhere}
+.note,footer{color:var(--muted)}label{display:flex;gap:.55em;align-items:baseline;margin:.55em 0}input{accent-color:#ccb4ff}.skip{position:absolute;left:1rem;top:-5rem}.skip:focus{top:1rem}
+</style></head>
+<body><a class="skip" href="#main">К урокам</a>
+<header><b>ZER0LIFE / BLENDER LAB</b><a href="/creator-suite?lang=ru">Все инструменты Академии</a></header>
+<main id="main"><section class="hero" aria-labelledby="course">
+<p class="eyebrow">БЕСПЛАТНАЯ ПРАКТИКА · ДЛЯ НОВИЧКОВ</p><h1 id="course">Первый проект в Blender</h1>
+<p class="lede">Собери 3D-объект для портфолио, отрендери кадр и сделай четырёхсекундный вращающийся ролик.</p>
+<p class="note">Уроки можно читать с телефона. Для практики нужен Blender 4.3 или новее на компьютере: он не запускается в браузере Академии. Регистрация, платный API и загрузка своих файлов на сервер не нужны.</p>
+<div class="links"><a class="button primary" href="https://www.blender.org/download/" rel="noopener noreferrer">Скачать Blender с официального сайта</a><a class="button" href="/blender-lab-start.blend" download>Скачать стартовую сцену .blend</a></div>
+<nav class="contents" aria-label="Уроки"><a href="#model">01 · Модель</a><a href="#light">02 · Свет и кадр</a><a href="#animation">03 · Анимация</a><a href="#check">Чек-лист</a></nav>
+</section>
+<article id="model"><h2>01 · Модель: скруглённый корпус</h2>
+<p>Результат: свой объект на готовой студийной площадке. В стартовом файле уже стоят камера, пол и два источника света.</p>
+<ol>
+<li>Открой стартовый файл. Сразу сохрани копию через <b>File → Save As</b> под именем <code>my-first-product.blend</code>.</li>
+<li>В 3D-виде добавь куб через <kbd>Shift+A</kbd> → <b>Mesh → Cube</b>. В Object Mode нажми последовательно <kbd>S</kbd>, <kbd>0.8</kbd>, <kbd>Enter</kbd>, затем <kbd>G</kbd>, <kbd>Z</kbd>, <kbd>0.8</kbd>, <kbd>Enter</kbd>. Нижняя грань окажется на полу.</li>
+<li>Примени масштаб через <kbd>Ctrl+A</kbd> → <b>Scale</b>, чтобы скругление было равномерным. Открой <b>Modifiers → Add Modifier</b>, найди <b>Bevel</b> и задай <b>Amount</b> около <code>0.10 m</code>, <b>Segments</b> = 4.</li>
+<li>Назови объект <b>Product</b> в списке объектов. Сохрани файл. В виде камеры (<b>View → Cameras → Active Camera</b>) проверь, что объект целиком в кадре.</li>
+</ol></article>
+<article id="light"><h2>02 · Материал, свет и первый рендер</h2><ol>
+<li>Выдели Product, открой <b>Material Properties → New</b>. Задай свой <b>Base Color</b> и <b>Roughness</b> примерно <code>0.4</code>. Сделай один светлый и один тёмный тест.</li>
+<li>Открой <b>Render → Render Image</b>. Посмотри, читаются ли передняя и боковая грани. Чтобы изменить контур, выдели источник <b>Rim | Cool</b> и поменяй <b>Power</b> в его свойствах. Меняй один параметр за раз.</li>
+<li>Когда кадр готов, в окне рендера выбери <b>Image → Save As</b> и сохрани PNG. Проверь, что предмет не обрезан, а свет показывает его форму.</li>
+</ol></article>
+<article id="animation"><h2>03 · Вращение за четыре секунды</h2><ol>
+<li>Для заметного вращения добавь поверх куба небольшой уплощённый куб другого цвета. Сдвинь его от центра верхней грани. Выдели метку, затем с <kbd>Shift</kbd> добавь к выделению Product и выбери <kbd>Ctrl+P</kbd> → <b>Object (Keep Transform)</b>. Метка будет двигаться вместе с корпусом.</li>
+<li>Выдели только Product. Поставь ползунок времени на кадр <b>1</b>. В панели <kbd>N</kbd> → <b>Item → Rotation</b> поставь <b>Z = 0°</b>. Наведи курсор на поле Z и нажми <kbd>I</kbd>, чтобы добавить ключ.</li>
+<li>На кадре <b>49</b> поставь Z = <b>180°</b> и добавь ключ над тем же полем. На кадре <b>97</b> поставь Z = <b>360°</b> и добавь третий ключ. Номер текущего кадра можно ввести вручную. Диапазон вывода оставь <b>1–96</b>, чтобы начальная поза не дублировалась в конце.</li>
+<li>В <b>Dope Sheet</b> выдели три ключа Product, затем <b>Key → Interpolation Mode → Linear</b>. Проверь движение в окне камеры. При <b>24 кадрах/с</b> 96 кадров дают ровно 4 секунды.</li>
+<li>Сначала отрендери PNG-последовательность (<b>Render → Render Animation</b>), чтобы не потерять кадры при остановке. Для MP4 создай отдельный проект Video Editing, добавь PNG как <b>Image/Sequence</b> по порядку, задай диапазон 1–96 и 24 кадра/с. В <b>Output</b> выбери <b>FFmpeg Video → MPEG-4 → H.264</b>, укажи имя файла и отрендери анимацию.</li>
+</ol></article>
+<section class="check" id="check" aria-labelledby="qc"><h2 id="qc">Проверь свой проект</h2>
+<p class="note">Галочки для самопроверки не записываются в журнал Академии.</p>
+<label><input type="checkbox"> Я сохранил собственный .blend и могу открыть его повторно.</label>
+<label><input type="checkbox"> В PNG объект целиком в кадре и грани хорошо видны.</label>
+<label><input type="checkbox"> Метка делает оборот, а ролик плавно переходит к началу.</label>
+<label><input type="checkbox"> У ролика правильные размер, длительность и частота кадров.</label>
+<h3>Следующий проект</h3><p>Замени корпус на свой предмет, сохрани тот же свет и сними второй ролик. Положи в портфолио PNG и MP4, рядом напиши, за что отвечал в проекте.</p>
+<h3>Официальная документация</h3><ul><li><a href="https://docs.blender.org/manual/en/latest/animation/keyframes/introduction.html">Ключевые кадры</a></li><li><a href="https://docs.blender.org/manual/en/latest/render/output/properties/output.html">Настройки вывода</a></li></ul></section>
+</main><footer>Zer0Life Academy · Blender устанавливается и работает отдельно на твоём компьютере.</footer></body></html>
