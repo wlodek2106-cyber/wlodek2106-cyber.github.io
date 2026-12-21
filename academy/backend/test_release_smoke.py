@@ -53,6 +53,35 @@ class ReleaseSmokeTests(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_blender_lab_lessons_and_local_starter(self):
+        code,headers,body=self.request("/blender-lab?lang=ru")
+        self.assertEqual((code,headers["content-type"]),(200,"text/html; charset=utf-8"))
+        self.assertIn("default-src 'none'",headers["content-security-policy"])
+        self.assertIn("noindex",headers["x-robots-tag"])
+        for anchor in (b'id="model"',b'id="light"',b'id="animation"',b'id="check"'):
+            self.assertIn(anchor,body)
+        self.assertIn(b'href="/blender-lab-start.blend"',body)
+        self.assertIn(b'https://www.blender.org/download/',body)
+        self.assertEqual(self.request("/blender-lab","HEAD")[2],b"")
+        code,_,body=self.request("/creator-suite.js")
+        self.assertEqual(code,200)
+        self.assertIn(b'"Blender Lab","blender/blender"',body)
+        self.assertIn(b'"/blender-lab"',body)
+        code,headers,body=self.request("/blender-lab-start.blend")
+        self.assertEqual((code,headers["content-type"]),(200,"application/octet-stream"))
+        self.assertIn("attachment",headers["content-disposition"])
+        self.assertEqual(len(body),int(headers["content-length"]))
+        from pathlib import Path
+        self.assertEqual(body,Path(__file__).with_name("blender-lab-start.blend").read_bytes())
+        self.assertEqual(self.request("/blender-lab-start.blend","HEAD")[2],b"")
+        self.http.startup_ready=False
+        try:
+            code,headers,body=self.request("/blender-lab",headers={"Accept":"text/html"})
+            self.assertEqual((code,headers["content-type"]),(503,"text/html; charset=utf-8"))
+            self.assertNotIn(b'id="model"',body)
+        finally:
+            self.http.startup_ready=True
+
     @patch.dict(os.environ,{"ACADEMY_PUBLIC_DOMAIN_READY":"false"})
     def test_public_discovery_and_indexing(self):
         import xml.etree.ElementTree as ET
@@ -625,6 +654,45 @@ class ReleaseSmokeTests(unittest.TestCase):
         code,_,body=self.request("/dashboard")
         self.assertEqual(code,200)
         self.assertIn(b'id="login"',body)
+
+    def test_deep_link_startup_keeps_browser_and_api_responses_distinct(self):
+        self.http.startup_ready=False
+        try:
+            browser={"Sec-Fetch-Mode":"navigate","Sec-Fetch-Dest":"document"}
+            for path,lang,title in (
+                ("/signup?lang=ru&ref=0123456789abcdef01234567","ru","Академия запускается"),
+                ("/command-center?lang=pl","pl","Akademia się uruchamia"),
+                ("/signup?lang=uk","uk","Академія запускається"),
+            ):
+                code,headers,body=self.request(path,headers=browser)
+                self.assertEqual((code,headers["content-type"]),(503,"text/html; charset=utf-8"))
+                self.assertEqual(headers["cache-control"],"no-store")
+                self.assertEqual(headers["retry-after"],"8")
+                self.assertIn(f'<html lang="{lang}">'.encode(),body)
+                self.assertIn(title.encode(),body)
+                self.assertIn(b'window.location.reload()',body)
+                self.assertIn(b'href=""',body)
+                self.assertNotIn(b"0123456789abcdef01234567",body)
+                self.assertNotIn(b'<form',body)
+                self.assertIn("form-action 'none'",headers["content-security-policy"])
+            for path in ("/ready","/health","/recovery/availability","/command-center.js"):
+                code,headers,body=self.request(path,headers=browser)
+                self.assertEqual((code,headers["content-type"]),(503,"application/json"))
+                self.assertFalse(json.loads(body)["ready"])
+            code,headers,body=self.request("/signup",headers={
+                "Sec-Fetch-Mode":"cors","Sec-Fetch-Dest":"empty","Accept":"text/html"})
+            self.assertEqual((code,headers["content-type"]),(503,"application/json"))
+            code,headers,body=self.request("/signup","POST",b"lang=ru",browser)
+            self.assertEqual((code,headers["content-type"]),(503,"application/json"))
+            self.assertFalse(json.loads(body)["payments"])
+            code,headers,body=self.request("/signup?lang=ru",headers={"Accept":"text/html"})
+            self.assertTrue(headers["content-type"].startswith("text/html"))
+        finally:
+            self.http.startup_ready=True
+        code,headers,body=self.request("/signup?lang=ru&ref=0123456789abcdef01234567",headers=browser)
+        self.assertEqual(code,200)
+        self.assertIn(b'name="referral" value="0123456789abcdef01234567"',body)
+        self.assertIn("Создать аккаунт".encode(),body)
 
     def test_shell_observer_search_guard(self):
         code,_,script=self.request("/academy-shell.js")

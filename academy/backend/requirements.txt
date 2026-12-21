@@ -11,3 +11,6 @@ solders==0.28.0
 
 # Solana.py v0.42.0 supports Solders >=0.28,<0.30.
 solana==0.42.0
+
+# Authenticated encryption for TOTP secrets.
+cryptography>=44
