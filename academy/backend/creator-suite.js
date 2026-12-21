@@ -41,3 +41,81 @@ $("start").onclick=async()=>{
 $("stop").onclick=stop;$("download").onclick=()=>{if(blob)save(blob,"zer0life-screen."+(blob.type.includes("mp4")?"mp4":"webm"))};
 window.addEventListener("pagehide",()=>{stop();if(previewURL)URL.revokeObjectURL(previewURL)});
 $("lang").onchange=render;render();update(supported()?19:22);
+
+;(() => {
+  // Prepare briefs locally. The Studio link never contains student data.
+  const entries = [
+    {url:"https://app.optimai.studio/video", names:["Video","Видео","Відео","Wideo"], prompts:[
+      "Create a 15-second vertical clip. Subject: [ ]. Opening image: [ ]. Three shots: hook, action, result. Camera movement: [ ]. Add no music or on-screen text.",
+      "Создай вертикальный клип на 15 секунд. Тема: [ ]. Первый кадр: [ ]. Три плана: крючок, действие, результат. Движение камеры: [ ]. Без музыки и надписей.",
+      "Створи вертикальний кліп на 15 секунд. Тема: [ ]. Перший кадр: [ ]. Три плани: гачок, дія, результат. Рух камери: [ ]. Без музики й написів.",
+      "Stwórz pionowy klip na 15 sekund. Temat: [ ]. Pierwszy kadr: [ ]. Trzy ujęcia: zaciekawienie, akcja, wynik. Ruch kamery: [ ]. Bez muzyki i napisów."
+    ]},
+    {url:"https://app.optimai.studio/audio", names:["Music / voice","Музыка / голос","Музика / голос","Muzyka / głos"], prompts:[
+      "Create a 20-second original instrumental. Mood: [ ]. Tempo: [ ]. Leave space for narration and finish with a clean ending.",
+      "Создай оригинальный инструментал на 20 секунд. Настроение: [ ]. Темп: [ ]. Оставь место для диктора, заверши без резкого обрыва.",
+      "Створи оригінальний інструментал на 20 секунд. Настрій: [ ]. Темп: [ ]. Залиш місце для диктора, закінчи без різкого обриву.",
+      "Stwórz oryginalny utwór instrumentalny na 20 sekund. Nastrój: [ ]. Tempo: [ ]. Zostaw miejsce na lektora i zakończ bez nagłego urwania."
+    ]},
+    {url:"https://app.optimai.studio/story", names:["Stories","Истории","Історії","Historie"], prompts:[
+      "Plan a four-panel illustrated story. Hero: [ ]. Goal: [ ]. Show a setup, obstacle, choice and outcome. Keep the hero recognizable across panels.",
+      "Придумай историю из четырёх иллюстраций. Герой: [ ]. Цель: [ ]. Покажи начало, препятствие, выбор и финал. Сохрани внешность героя во всех кадрах.",
+      "Придумай історію з чотирьох ілюстрацій. Герой: [ ]. Мета: [ ]. Покажи початок, перешкоду, вибір і фінал. Збережи зовнішність героя.",
+      "Zaplanuj historię z czterech ilustracji. Bohater: [ ]. Cel: [ ]. Pokaż początek, przeszkodę, wybór i wynik. Zachowaj wygląd bohatera."
+    ]},
+    {url:"https://app.optimai.studio/websites", names:["Websites","Сайты","Сайти","Strony WWW"], prompts:[
+      "Draft a responsive portfolio for [ ]. Include an opening section, three example projects and a contact section. Use placeholders instead of personal details.",
+      "Собери адаптивное портфолио для [ ]. Добавь первый экран, три примера работ и блок контактов. Вместо личных данных оставь заглушки.",
+      "Збери адаптивне портфоліо для [ ]. Додай перший екран, три приклади робіт і контакти. Замість особистих даних залиш заглушки.",
+      "Przygotuj responsywne portfolio dla [ ]. Dodaj wstęp, trzy przykładowe projekty i kontakt. Nie wpisuj prywatnych danych."
+    ]}
+  ];
+  const words = [
+    ["External workspace: use your own OptimAI account. Generation can cost credits. Academy does not send your brief, files or login details; paste the brief manually.","Project type","Editable brief","Copy brief","Open OptimAI Studio","Copied","Select and copy the brief manually."],
+    ["Это внешний сервис: нужен свой аккаунт OptimAI, а генерация может расходовать кредиты. Академия не передаёт бриф, файлы и данные входа. Вставь бриф самостоятельно.","Тип проекта","Бриф для редактирования","Копировать бриф","Открыть OptimAI Studio","Скопировано","Скопируй выделенный бриф вручную."],
+    ["Це зовнішній сервіс: потрібен власний акаунт OptimAI, а генерація може витрачати кредити. Академія не передає бриф, файли чи дані входу. Встав бриф самостійно.","Тип проєкту","Бриф для редагування","Копіювати бриф","Відкрити OptimAI Studio","Скопійовано","Скопіюй виділений бриф вручну."],
+    ["To zewnętrzna usługa. Użyj własnego konta OptimAI; generowanie może zużywać kredyty. Akademia nie przesyła briefu, plików ani danych logowania. Wklej brief samodzielnie.","Typ projektu","Brief do edycji","Kopiuj brief","Otwórz OptimAI Studio","Skopiowano","Skopiuj zaznaczony brief ręcznie."]
+  ];
+  const block = document.createElement("section");
+  block.id = "optimai-studio";
+  const make = (tag, id) => {
+    const element = document.createElement(tag);
+    if (id) element.id = id;
+    block.append(element);
+    return element;
+  };
+  make("h2").textContent = "OptimAI Studio";
+  const explanation = make("p");
+  const kindLabel = make("label"); kindLabel.htmlFor = "optimai-kind";
+  const kind = make("select", "optimai-kind");
+  const entryLabel = make("label"); entryLabel.htmlFor = "optimai-brief";
+  const area = make("textarea","optimai-brief"); area.rows=5; area.maxLength=3500;
+  const copy = make("button"); copy.type = "button";
+  const open = make("a"); open.target="_blank"; open.rel="noopener noreferrer"; open.referrerPolicy="no-referrer";
+  const status = make("p"); status.setAttribute("role","status");
+  const drafts = new Map();
+  let selected = 0;
+  const language = () => Math.max(0, langs.indexOf($("lang").value));
+  const refresh = () => {
+    const i = language(), labels = words[i];
+    explanation.textContent=labels[0]; kindLabel.textContent=labels[1]; entryLabel.textContent=labels[2];
+    copy.textContent=labels[3]; open.textContent=labels[4];
+    kind.replaceChildren(...entries.map((entry,j) => {
+      const o=document.createElement("option"); o.value=j; o.textContent=entry.names[i]; return o;
+    }));
+    kind.value = selected;
+    area.value=drafts.get(selected) ?? entries[selected].prompts[i];
+    open.href=entries[selected].url;
+    status.textContent="";
+  };
+  kind.onchange=() => { selected=Number(kind.value); refresh(); };
+  area.oninput=() => drafts.set(selected,area.value);
+  copy.onclick=async () => {
+    const labels=words[language()];
+    try { await navigator.clipboard.writeText(area.value); status.textContent=labels[5]; }
+    catch { area.focus(); area.select(); status.textContent=labels[6]; }
+  };
+  document.getElementById("projects").after(block);
+  $("lang").addEventListener("change",refresh);
+  refresh();
+})();
