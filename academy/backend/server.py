@@ -257,7 +257,7 @@ def seo_document(path,query=None):
 # subresource requests and form submissions keep the regular JSON response.
 STARTUP_BROWSER_PAGES=(AURORA_PAGES-{'/','/dashboard'}) | {
     '/signup','/legal','/downloads','/reviews','/veyra-lab','/openmvs-lab',
-    '/openmotion-lab','/marketplace-preview','/zrl-presale',
+    '/openmotion-lab','/marketplace-preview','/zrl-presale','/blender-lab',
 }
 STARTUP_TEXT={
     'en':('Starting Academy','This page will open automatically when the Academy is ready.','Retry now','Still starting. You can try again below.'),
@@ -497,6 +497,20 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length",str(len(body)))
         self.end_headers()
         if self.command=="GET": self.wfile.write(body)
+    def blender_lab(self,path):
+        starter=path=="/blender-lab-start.blend"
+        filename="blender-lab-start.blend" if starter else "blender-lab.html"
+        body=Path(__file__).with_name(filename).read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type","application/octet-stream" if starter else "text/html; charset=utf-8")
+        self.send_header("Cache-Control","no-cache")
+        self.send_header("Content-Length",str(len(body)))
+        if starter:
+            self.send_header("Content-Disposition",'attachment; filename="blender-lab-start.blend"')
+        else:
+            self.send_header("Content-Security-Policy","default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        self.end_headers()
+        if self.command=="GET": self.wfile.write(body)
     def handle_api(self):
         try: path=urlsplit(self.path).path
         except ValueError: return self.respond(400,{"error":"Invalid path"})
@@ -508,6 +522,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(405,{"error":"Presale is external; no transactions accepted"})
         if self.command=="GET" and path in SEO_RESOURCES:
             return self.seo_page(path)
+        if path in ("/blender-lab","/blender-lab-start.blend") and self.command=="GET":
+            return self.blender_lab(path)
         if path=="/signup" and self.command in ("GET","POST"):
             return self.signup()
         assets={"/academy-aurora.css":("academy-aurora.css","text/css; charset=utf-8"),"/academy-aurora.js":("academy-aurora.js","application/javascript; charset=utf-8"),"/academy-shell.css":("academy-shell.css","text/css; charset=utf-8"),"/academy-shell.js":("academy-shell.js","application/javascript; charset=utf-8"),"/support.js":("support.js","application/javascript; charset=utf-8"),"/module-auth.js":("module-auth.js","application/javascript; charset=utf-8"),"/command-center.js":("command-center.js","application/javascript; charset=utf-8"),"/agency.js":("agency.js","application/javascript; charset=utf-8"),"/creator-analytics.js":("creator-analytics.js","application/javascript; charset=utf-8"),"/client-portal.js":("client-portal.js","application/javascript; charset=utf-8"),"/production-cost.js":("production-cost.js","application/javascript; charset=utf-8"),"/graduate-showcase.js":("graduate-showcase.js","application/javascript; charset=utf-8"),"/local-ai-engine.py":("local-ai-engine.py","application/octet-stream"),"/veyra-lab.js":("veyra-lab.js","application/javascript; charset=utf-8"),"/openmvs-lab.js":("openmvs-lab.js","application/javascript; charset=utf-8"),"/openmvs-runner.py":("openmvs-runner.py","application/octet-stream"),"/openmotion-lab.js":("openmotion-lab.js","application/javascript; charset=utf-8"),"/marketplace-preview.js":("marketplace-preview.js","application/javascript; charset=utf-8"),"/hire.js":("hire.js","application/javascript; charset=utf-8"),"/marketplace.js":("marketplace.js","application/javascript; charset=utf-8"),"/ai-workspace.js":("ai-workspace.js","application/javascript; charset=utf-8"),"/automation-studio.js":("automation-studio.js","application/javascript; charset=utf-8"),"/website-builder.js":("website-builder.js","application/javascript; charset=utf-8"),"/music-studio.js":("music-studio.js","application/javascript; charset=utf-8"),"/animation-studio.js":("animation-studio.js","application/javascript; charset=utf-8"),"/design-studio.js":("design-studio.js","application/javascript; charset=utf-8"),"/voice-studio.js":("voice-studio.js","application/javascript; charset=utf-8"),"/local-media.js":("local-media.js","application/javascript; charset=utf-8"),"/creator-suite.js":("creator-suite.js","application/javascript; charset=utf-8"),"/free-ai.js":("free-ai.js","application/javascript; charset=utf-8"),"/manifest.webmanifest":("manifest.webmanifest","application/manifest+json"),"/academy-icon.svg":("academy-icon.svg","image/svg+xml"),"/academy-sw.js":("academy-sw.js","application/javascript")}
@@ -648,6 +664,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.server.startup_ready and self.marketing_host(path): return
         if self.server.startup_ready and path=="/zrl-presale": return self.presale_page()
+        if self.server.startup_ready and path in ("/blender-lab","/blender-lab-start.blend"):
+            return self.blender_lab(path)
         if self.server.startup_ready and path=="/academy-icon.svg":
             body=Path(__file__).with_name("academy-icon.svg").read_bytes()
             self.send_response(200)
@@ -657,7 +675,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.server.startup_ready and path in SEO_RESOURCES:
             return self.seo_page(path)
-        if not self.server.startup_ready and (path=="/health" or path in SEO_RESOURCES):
+        if not self.server.startup_ready and (path in ("/health","/blender-lab","/blender-lab-start.blend") or path in SEO_RESOURCES):
             self.send_response(503)
             self.send_header("Retry-After","8")
             self.end_headers()
