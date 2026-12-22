@@ -82,6 +82,47 @@ class ReleaseSmokeTests(unittest.TestCase):
         finally:
             self.http.startup_ready=True
 
+    def test_local_ai_labs_public_static_and_isolated(self):
+        for route in ("/whisper-lab","/background-lab","/local-ai-labs"):
+            code,headers,body=self.request(route+"?lang=ru")
+            self.assertEqual((code,headers["content-type"]),(200,"text/html; charset=utf-8"))
+            self.assertIn("noindex",headers["x-robots-tag"])
+            self.assertIn("frame-ancestors 'none'",headers["content-security-policy"])
+            self.assertIn("form-action 'none'",headers["content-security-policy"])
+            self.assertEqual(self.request(route,"HEAD")[2],b"")
+            self.assertEqual(self.request(route,"POST",b"{}")[0],405)
+        _,headers,_=self.request("/whisper-lab")
+        self.assertIn("sandbox allow-scripts allow-downloads",headers["content-security-policy"])
+        self.assertNotIn("allow-same-origin",headers["content-security-policy"])
+        self.assertNotIn("connect-src 'self'",headers["content-security-policy"])
+        _,headers,_=self.request("/background-lab")
+        self.assertIn("sandbox allow-scripts allow-downloads",headers["content-security-policy"])
+        self.assertNotIn("allow-same-origin",headers["content-security-policy"])
+        self.assertNotIn("connect-src 'self'",headers["content-security-policy"])
+        self.assertIn("worker-src blob:",headers["content-security-policy"])
+        self.assertIn(b'id="background-worker-source"',self.request("/background-lab")[2])
+        for route in ("/whisper-lab.js","/background-lab.js"):
+            code,headers,body=self.request(route)
+            self.assertEqual((code,headers["content-type"]),(200,"application/javascript; charset=utf-8"))
+            self.assertTrue(body)
+        code,headers,body=self.request("/local-ai-labs-starter.py")
+        self.assertEqual((code,headers["content-type"]),(200,"text/plain; charset=utf-8"))
+        self.assertIn("attachment",headers["content-disposition"])
+        self.assertIn(b"127.0.0.1",body)
+        self.assertEqual(self.request("/local-ai-labs-starter.py","HEAD")[2],b"")
+        self.assertIn(b"creator-practice-lab",self.request("/free-ai.js")[2])
+        for route in (b"/whisper-lab",b"/background-lab",b"/local-ai-labs#comfy",b"/free-ai#creator-practice-lab"):
+            self.assertIn(route,self.request("/creator-suite.js")[2])
+        self.http.startup_ready=False
+        try:
+            for route in ("/whisper-lab","/background-lab","/local-ai-labs"):
+                code,headers,_=self.request(route,headers={"Accept":"text/html"})
+                self.assertEqual((code,headers["content-type"]),(503,"text/html; charset=utf-8"))
+                self.assertEqual(self.request(route,"HEAD")[0],503)
+            self.assertEqual(self.request("/background-lab.js")[0],503)
+        finally:
+            self.http.startup_ready=True
+
     @patch.dict(os.environ,{"ACADEMY_PUBLIC_DOMAIN_READY":"false"})
     def test_public_discovery_and_indexing(self):
         import xml.etree.ElementTree as ET
