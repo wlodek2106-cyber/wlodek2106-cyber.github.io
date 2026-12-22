@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local AI Labs | Zer0Life Academy</title>
+<style>
+:root{color-scheme:dark;--text:#f7f2ff;--muted:#d3c8e3;--accent:#d2beff;--line:#4b4065}
+*{box-sizing:border-box}body{margin:0;background:#11101b;color:var(--text);font:1rem/1.6 system-ui,sans-serif}
+header,main,footer{max-width:62rem;margin:auto;padding:1rem clamp(1rem,4vw,2.4rem)}
+header{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+a{color:var(--accent);text-decoration-thickness:.12em;text-underline-offset:.2em}
+a:focus-visible,input:focus-visible{outline:2px solid #fff;outline-offset:3px}
+h1,h2,h3{line-height:1.16}h1{font-size:clamp(2rem,8vw,4.6rem);margin:.14em 0}h2{font-size:1.65rem}h3{font-size:1.1rem}
+p{margin:.5rem 0 .8rem}.hero{padding:clamp(1.25rem,5vw,3rem);background:linear-gradient(128deg,#241a43,#181826);border:1px solid var(--line);border-radius:1.3rem}
+.lede{font-size:1.15rem;max-width:54ch}.eyebrow{font-weight:750;letter-spacing:.11em;color:var(--accent);font-size:.77rem}
+.links,.contents{display:flex;gap:.55rem .95rem;flex-wrap:wrap;margin-top:1.15rem}.button{border:1px solid var(--accent);border-radius:.5rem;padding:.55rem .9rem;display:inline-block;font-weight:720}.primary{color:#211737;background:var(--accent);text-decoration:none}
+article,.check{margin-top:1.5rem;padding:clamp(1rem,3vw,2rem);background:#1b192a;border:1px solid var(--line);border-radius:1rem}
+ol,ul{padding-left:1.35rem}li+li{margin-top:.61rem}code{overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#100e19;padding:1rem;border-radius:.5rem;border:1px solid var(--line)}
+.note,footer{color:var(--muted)}label{display:flex;gap:.55em;align-items:baseline;margin:.55em 0}input{accent-color:#ccb4ff}.skip{position:absolute;left:1rem;top:-5rem}.skip:focus{top:1rem}
+</style></head>
+<body><a class="skip" href="#main">К урокам</a><header><b>ZER0LIFE / LOCAL AI LABS</b><a href="/creator-suite?lang=ru">Все инструменты Академии</a></header>
+<main id="main"><section class="hero" aria-labelledby="course">
+<p class="eyebrow">БЕСПЛАТНАЯ ПРАКТИКА · ЛОКАЛЬНЫЕ МОДЕЛИ</p><h1 id="course">Своя AI-студия</h1>
+<p class="lede">Создайте изображение в ComfyUI, подключите локальную языковую модель в Ollama и спроектируйте визуальный чат-агент для будущей исправленной версии Flowise.</p>
+<p class="note">Здесь уроки на русском и самостоятельные шаблоны, а не работающие серверы AI. Практика выполняется на вашем компьютере, не в браузере Академии. Платные API и подписки в заданиях не используются. Понадобятся место для моделей, интернет для их скачивания, Python 3 и совместимый компьютер. Тяжёлые модели могут быть медленными без GPU; на телефоне уроки можно читать.</p>
+<div class="links"><a class="button primary" href="/local-ai-labs-starter.py" download>Скачать локальный Python-стартер</a></div>
+<nav class="contents" aria-label="Уроки"><a href="#comfy">01 · ComfyUI</a><a href="#ollama">02 · Ollama</a><a href="#flowise">03 · Flowise</a><a href="#check">Чек-лист</a></nav></section>
+<article id="comfy"><h2>01 · ComfyUI: кадр для портфолио</h2>
+<p>Задание: создать квадратный кадр кофейного стакана в светлой студии. Научиться управлять seed и сравнивать результаты, меняя только один параметр.</p>
+<ol>
+<li>Установите локальный <a href="https://docs.comfy.org/" rel="noopener noreferrer">ComfyUI</a> из <a href="https://github.com/Comfy-Org/ComfyUI" rel="noopener noreferrer">официального проекта</a>. Не подключайте платный cloud и partner nodes. Скачивайте только безопасные форматы весов и не устанавливайте неизвестные custom nodes.</li>
+<li>В <a href="https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/tree/main" rel="noopener noreferrer">официальном репозитории SDXL Base</a> отдельно скачайте <code>sd_xl_base_1.0.safetensors</code> (~6,94 ГБ; не весь репозиторий) в папку <code>ComfyUI/models/checkpoints</code> и проверьте, что он виден в списке Load Checkpoint. SDXL Base имеет <a href="https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/blob/main/LICENSE.md" rel="noopener noreferrer">CreativeML Open RAIL++-M</a> с условиями использования; проверьте их перед коммерческим проектом. Рефайнер не нужен.</li>
+<li>Запустите локальный ComfyUI на <code>127.0.0.1:8188</code> (не на всех интерфейсах). В терминале в папке скачанного стартера выполните:
+<pre>python local-ai-labs-starter.py workflow
+python local-ai-labs-starter.py comfy --seed 41</pre>
+Первая команда выводит граф JSON без отправки, вторая отправляет один запрос на ваш локальный ComfyUI. На Windows может быть нужно <code>py</code>, на macOS/Linux <code>python3</code> вместо <code>python</code>. Изображение сохраняется в обычную папку output ComfyUI. Если памяти не хватает, используйте <code>--size 512</code> для диагностики, качество может снизиться. Если запуск не помещается в память, остановитесь, не включайте платную генерацию.
+</li><li>Повторите с <code>--seed 42</code>. Сравните композицию, форму и освещение. Сохраните два PNG и свой текст с seed. Это оригинальный учебный граф из встроенных узлов, без загрузки сторонних расширений.</li>
+</ol>
+<p><a href="https://docs.comfy.org/development/comfyui-server/api-examples" rel="noopener noreferrer">Документация локального API</a> · <a href="https://docs.comfy.org/tutorials/basic/text-to-image" rel="noopener noreferrer">Визуальная сборка графа</a></p>
+</article>
+<article id="ollama"><h2>02 · Ollama: модель и локальный API</h2>
+<p>Задание: составить короткий бриф и проверить, сохраняются ли три заданных факта в ответе модели. Модель Qwen2.5 1.5B компактная, русскоязычная; у неё возможны ошибки и галлюцинации.</p>
+<ol><li>Установите <a href="https://ollama.com/download" rel="noopener noreferrer">Ollama</a> и включите локальный режим, отключив облачные функции по <a href="https://docs.ollama.com/faq" rel="noopener noreferrer">официальной инструкции</a>. Сохраните адрес по умолчанию <code>127.0.0.1:11434</code>.
+<pre>ollama pull qwen2.5:1.5b</pre>Модель <a href="https://ollama.com/library/qwen2.5:1.5b" rel="noopener noreferrer">Qwen2.5:1.5b</a> имеет лицензию Apache 2.0, текущий сжатый скачиваемый вариант ~986 МБ.</li>
+<li>Запустите <code>ollama run qwen2.5:1.5b</code> или отправьте из стартера тестовый запрос:
+<pre>python local-ai-labs-starter.py ollama</pre>
+Это только один запрос к локальному <code>/api/chat</code> в нестриминговом режиме, без ключей. Скрипт не скачивает модель автоматически и не отправляет запрос в облако.</li>
+<li>Попробуйте <code>--prompt</code> с собственным коротким вымышленным брифом. Проверьте числа, даты, факты. Исправьте текст сами; не выдавайте ответ AI за проверенные данные.</li></ol>
+<p><a href="https://docs.ollama.com/api/chat" rel="noopener noreferrer">Справочник Chat API</a></p>
+</article>
+<article id="flowise"><h2>03 · Flowise: проектирование помощника с памятью</h2>
+<p>Задание: собрать учебный агент, который задаёт до трёх вопросов о вымышленном проекте, запоминает контекст и формирует бриф. Инструменты принятия платежей, shell, выполнение кода, внешние API и MCP не подключаем.</p>
+<ol>
+<li>Официальный проект Flowise <a href="https://github.com/FlowiseAI/Flowise/discussions/6727" rel="noopener noreferrer">архивирован в августе 2026 года</a>; дальнейшие обновления безопасности не гарантированы. На 22.12.2026 опубликована <a href="https://github.com/FlowiseAI/Flowise/security/advisories/GHSA-ppmg-4cx6-95hh" rel="noopener noreferrer">неисправленная уязвимость истории чатов</a> для версий до 3.1.4 включительно. Поэтому установку Flowise в этой лаборатории не выполняем.</li>
+<li>Нарисуйте схему: вход пользователя → ChatOllama → Buffer Memory → Conversational Agent → ответ для ручной проверки. Укажите модель Qwen2.5 1.5B и локальное хранилище памяти. Отметьте границу доверия и запрет сетевых действий. Используйте официальные справочники ниже, чтобы сопоставить узлы. Не устанавливайте уязвимую версию.</li>
+<li>Выполните безопасную практику на уже установленном Ollama: откройте локальный чат, задайте инструкцию «Ты редактор учебного брифа. Уточни тему, длительность и формат. Не додумывай отсутствующие факты. Не выполняй внешних действий. Передай черновик для проверки». Затем напишите «Реклама кофейни» и «30 секунд, вертикально». Проверьте, понимает ли модель, что речь всё ещё о кофейне. Это прототип логики, а не работающий сервер Flowise.</li>
+<li>Сохраните схему и протокол двух тестов без паролей, ключей и данных клиентов. Запуск настоящего Flowise возможен лишь после подтверждённого исправления <a href="https://github.com/FlowiseAI/Flowise/security/advisories" rel="noopener noreferrer">открытых проблем безопасности</a>. Даже тогда используйте локальную авторизацию, привязку только к loopback и не публикуйте порты.</li></ol>
+<p><a href="https://docs.flowiseai.com/integrations/langchain/chat-models/chatollama" rel="noopener noreferrer">ChatOllama</a> · <a href="https://docs.flowiseai.com/integrations/langchain/agents/conversational-agent" rel="noopener noreferrer">Conversational Agent</a> · <a href="https://docs.flowiseai.com/integrations/langchain/memory" rel="noopener noreferrer">Память</a></p></article>
+<section class="check" id="check"><h2>Проверка результата</h2><p class="note">Отметки локальны на открытой странице, не пересылаются в журнал Academy и не дают сертификат.</p>
+<label><input type="checkbox"> Получил два PNG с разными seed и сохранил параметры.</label><label><input type="checkbox"> Локальная модель подготовила бриф, факты перепроверены человеком.</label><label><input type="checkbox"> Схема помощника построена и два уточнения отработаны на локальной модели; Flowise не запускался, если нет исправленной версии.</label><label><input type="checkbox"> Не открывал локальные AI-сервисы в Интернет и не подключал платные API.</label>
+<p>Следующий проект: объедините созданный кадр и исправленный бриф в готовое портфолио. Проверьте права на модель, материалы и результат.</p></section></main>
+<footer>ZER0LIFE Academy · Учебная практика; все модели и приложения устанавливаются отдельно. Академия не получает ваши файлы и пароли.</footer></body></html>

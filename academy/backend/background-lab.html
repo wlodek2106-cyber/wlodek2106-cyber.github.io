@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>AI Background Lab | Zer0Life Academy</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#11101b;color:#f7f2ff;font:1rem/1.6 system-ui,sans-serif}
+header,main,footer{max-width:65rem;margin:auto;padding:1rem clamp(1rem,4vw,2.4rem)}
+header{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap}
+a{color:#d2beff;text-underline-offset:.2em}h1,h2{line-height:1.15}h1{font-size:clamp(2rem,7vw,4rem);margin:.3em 0}
+section{padding:clamp(1rem,4vw,2rem);background:#201c30;border:1px solid #4b4065;border-radius:1rem;margin:1rem 0}
+.eyebrow{font-size:.77rem;letter-spacing:.11em;font-weight:750;color:#d2beff}
+.note{color:#d3c8e3}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:1rem}
+figure{margin:0}figcaption{margin-bottom:.4rem;font-weight:650}canvas{display:block;width:100%;height:auto;max-height:34rem;object-fit:contain;border:0;border-radius:.5rem;background:conic-gradient(#76737e 25%,#acabb1 0 50%,#76737e 0 75%,#acabb1 0) 0 0/24px 24px}
+button,input,select{font:inherit;max-width:100%}button,select{min-height:44px;background:#d2beff;color:#211737;border:0;border-radius:.5rem;padding:.5rem .85rem;font-weight:700}
+button{margin:.5rem .35rem .5rem 0;cursor:pointer}button:disabled{opacity:.42;cursor:not-allowed}label{display:block;margin:.7rem 0}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid white;outline-offset:3px}
+#status{min-height:3em;overflow-wrap:anywhere}progress{width:100%;max-width:35rem} [hidden]{display:none!important}
+</style></head>
+<body><header><b>ZER0LIFE / BACKGROUND LAB</b><a href="/creator-suite?lang=ru">Все инструменты Академии</a></header>
+<main><section><p class="eyebrow">ЛОКАЛЬНАЯ AI-СТУДИЯ</p><h1>Удаление фона</h1>
+<p>Преврати фотографию в прозрачный PNG для карточки товара, презентации или дизайна. Лёгкая U²-Netp и экспериментальная BiRefNet работают на твоём устройстве. Фото и результат не отправляются на сервер.</p>
+<p class="note">Лёгкий режим U²-Netp скачивает модель (~4,6 МБ) и библиотеку обработки. BiRefNet (экспериментальная) потребует ещё примерно 250–300 МБ; на слабых устройствах может не запуститься. После закрытия страницы скачивание может понадобиться снова. Без платы и API-ключа. Проверяй границы объекта, у AI возможны ошибки.</p>
+<label for="photo">Фото JPG, PNG или WebP (до 12 МБ, до 24 мегапикселей; результат до 1600 px по длинной стороне)</label>
+<input id="photo" type="file" accept="image/jpeg,image/png,image/webp">
+<button id="sample" type="button">Создать учебный пример</button>
+<label for="device">Способ обработки</label>
+<select id="device"><option value="u2netp">U²-Netp · лёгкий CPU (рекомендуется)</option><option value="webgpu">BiRefNet · WebGPU (экспериментальная)</option></select>
+<label><input id="consent" type="checkbox"> Я готов скачать модель и обработать фото локально.</label>
+<button id="run" disabled type="button">Удалить фон</button><button id="cancel" disabled type="button">Отменить</button>
+<button id="save" disabled type="button">Скачать PNG</button><button id="clear" type="button">Очистить фото</button>
+<p id="status" role="status" aria-live="polite">Выбери фото или учебный пример.</p><progress id="progress" max="100" hidden aria-label="Загрузка модели"></progress>
+<noscript><p>Для локальной обработки необходим JavaScript.</p></noscript>
+</section><section class="grid"><figure><figcaption>До</figcaption><canvas width="1" height="1" id="source" aria-label="Исходное изображение"></canvas></figure><figure><figcaption>После (шахматный фон означает прозрачность)</figcaption><canvas width="1" height="1" id="result" aria-label="Изображение без фона"></canvas></figure></section>
+<section><h2>Первый проект</h2><ol><li>Сними предмет на контрастном фоне.</li><li>Удали фон и скачай PNG, проверь границы.</li><li>В <a href="/design-studio">Design Studio</a> создай макет карточки товара.</li></ol><p class="note">Если устройство не поддерживает локальную модель, попробуй настольный браузер или официальный проект <a href="https://github.com/ZhengPeng7/BiRefNet" rel="noopener noreferrer">BiRefNet</a>. <a href="https://huggingface.co/onnx-community/BiRefNet_lite-ONNX" rel="noopener noreferrer">Модель BiRefNet MIT</a>; <a href="https://huggingface.co/BritishWerewolf/U-2-Netp" rel="noopener noreferrer">U²-Netp Apache 2.0</a>; <a href="https://github.com/huggingface/transformers.js" rel="noopener noreferrer">Transformers.js</a>.</p></section>
+</main><footer>Zer0Life Academy · Никаких платных запросов к API</footer><!--BACKGROUND_WORKER_SOURCE--><script src="/background-lab.js" defer></script></body></html>

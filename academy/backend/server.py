@@ -255,10 +255,35 @@ def seo_document(path,query=None):
 
 # Only actual Academy document routes can serve the startup page. API clients,
 # subresource requests and form submissions keep the regular JSON response.
+# Local AI pages use separate, narrow policies. Browser inference never needs
+# Academy account, payment or support APIs. CDN access is limited to the
+# isolated Whisper document and the image inference worker.
+_LOCAL_MODEL_ORIGINS="https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co"
+_LOCAL_STATIC_POLICY="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'"
+_WHISPER_POLICY=("sandbox allow-scripts allow-downloads; default-src 'none'; "
+    "script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; style-src 'unsafe-inline'; "
+    f"connect-src {_LOCAL_MODEL_ORIGINS}; worker-src blob:; media-src blob:; img-src data: blob:; "
+    "frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'")
+_BACKGROUND_POLICY=("sandbox allow-scripts allow-downloads; default-src 'none'; "
+    "script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; style-src 'unsafe-inline'; "
+    f"connect-src {_LOCAL_MODEL_ORIGINS}; worker-src blob:; img-src blob: data:; "
+    "frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'")
+LOCAL_AI_DOCUMENTS={
+    "/whisper-lab":("whisper-lab.html","text/html; charset=utf-8",_WHISPER_POLICY,None),
+    "/background-lab":("background-lab.html","text/html; charset=utf-8",_BACKGROUND_POLICY,None),
+    "/local-ai-labs":("local-ai-labs.html","text/html; charset=utf-8",_LOCAL_STATIC_POLICY,None),
+}
+LOCAL_AI_ASSETS={
+    "/whisper-lab.js":("whisper-lab.js","application/javascript; charset=utf-8",None,None),
+    "/background-lab.js":("background-lab.js","application/javascript; charset=utf-8",None,None),
+    "/local-ai-labs-starter.py":("local-ai-labs-starter.py","text/plain; charset=utf-8",None,"local-ai-labs-starter.py"),
+}
+LOCAL_AI_RESOURCES=LOCAL_AI_DOCUMENTS | LOCAL_AI_ASSETS
+
 STARTUP_BROWSER_PAGES=(AURORA_PAGES-{'/','/dashboard'}) | {
     '/signup','/legal','/downloads','/reviews','/veyra-lab','/openmvs-lab',
     '/openmotion-lab','/marketplace-preview','/zrl-presale','/blender-lab',
-}
+} | LOCAL_AI_DOCUMENTS.keys()
 STARTUP_TEXT={
     'en':('Starting Academy','This page will open automatically when the Academy is ready.','Retry now','Still starting. You can try again below.'),
     'ru':('Академия запускается','Страница откроется автоматически, когда Академия будет готова.','Повторить сейчас','Запуск занимает больше времени. Попробуйте ещё раз.'),
@@ -511,6 +536,26 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Security-Policy","default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
         self.end_headers()
         if self.command=="GET": self.wfile.write(body)
+    def local_ai_resource(self,path):
+        filename,mime,policy,download=LOCAL_AI_RESOURCES[path]
+        body=Path(__file__).with_name(filename).read_bytes()
+        if path=="/background-lab":
+            # The worker is a blob inside the document's opaque sandbox origin;
+            # it inherits this page's network allowlist, not the account origin.
+            source=Path(__file__).with_name("background-lab-worker.js").read_text()
+            data=json.dumps(source,ensure_ascii=True).replace("<","\\u003c").encode("ascii")
+            body=body.replace(b"<!--BACKGROUND_WORKER_SOURCE-->",b'<script type="application/json" id="background-worker-source">'+data+b'</script>')
+
+        self.send_response(200)
+        self.send_header("Content-Type",mime)
+        self.send_header("Cache-Control","no-store")
+        self.send_header("Content-Length",str(len(body)))
+        if policy:
+            self.send_header("Content-Security-Policy",policy)
+        if download:
+            self.send_header("Content-Disposition",f'attachment; filename="{download}"')
+        self.end_headers()
+        if self.command=="GET": self.wfile.write(body)
     def handle_api(self):
         try: path=urlsplit(self.path).path
         except ValueError: return self.respond(400,{"error":"Invalid path"})
@@ -522,6 +567,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(405,{"error":"Presale is external; no transactions accepted"})
         if self.command=="GET" and path in SEO_RESOURCES:
             return self.seo_page(path)
+        if path in LOCAL_AI_RESOURCES:
+            if self.command=="GET": return self.local_ai_resource(path)
+            return self.respond(405,{"error":"Read-only local AI resource"})
         if path in ("/blender-lab","/blender-lab-start.blend") and self.command=="GET":
             return self.blender_lab(path)
         if path=="/signup" and self.command in ("GET","POST"):
@@ -664,6 +712,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.server.startup_ready and self.marketing_host(path): return
         if self.server.startup_ready and path=="/zrl-presale": return self.presale_page()
+        if self.server.startup_ready and path in LOCAL_AI_RESOURCES:
+            return self.local_ai_resource(path)
         if self.server.startup_ready and path in ("/blender-lab","/blender-lab-start.blend"):
             return self.blender_lab(path)
         if self.server.startup_ready and path=="/academy-icon.svg":
@@ -675,7 +725,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.server.startup_ready and path in SEO_RESOURCES:
             return self.seo_page(path)
-        if not self.server.startup_ready and (path in ("/health","/blender-lab","/blender-lab-start.blend") or path in SEO_RESOURCES):
+        if not self.server.startup_ready and (path in ("/health","/blender-lab","/blender-lab-start.blend") or path in SEO_RESOURCES or path in LOCAL_AI_RESOURCES):
             self.send_response(503)
             self.send_header("Retry-After","8")
             self.end_headers()
